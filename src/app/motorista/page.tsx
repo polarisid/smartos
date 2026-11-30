@@ -1,5 +1,5 @@
-import { DriverVehicleApp } from "@/components/driver/DriverVehicleApp";
+import { DriverHome } from "@/components/driver/DriverHome";
 
 export default function DriverPage() {
-  return <DriverVehicleApp />;
+  return <DriverHome />;
 }

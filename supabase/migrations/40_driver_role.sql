@@ -18,7 +18,7 @@ LANGUAGE sql SECURITY DEFINER STABLE AS
 $$ SELECT COALESCE((SELECT role = 'driver' FROM public.profiles WHERE id = auth.uid()), false) $$;
 
 -- 2. Posse do veículo -------------------------------------------------------------------------------------------------
-ALTER TABLE public.vehicle_km_logs ADD COLUMN IF NOT EXISTS created_by UUID DEFAULT auth.uid();
+ALTER TABLE public.vehicle_km_logs ADD COLUMN IF NOT EXISTS created_by TEXT DEFAULT auth.uid()::text;
 ALTER TABLE public.vehicle_km_logs ADD COLUMN IF NOT EXISTS taken_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
 ALTER TABLE public.vehicle_km_logs ADD COLUMN IF NOT EXISTS returned_at TIMESTAMP WITH TIME ZONE;
 ALTER TABLE public.vehicle_km_logs ADD COLUMN IF NOT EXISTS return_notes TEXT;
@@ -47,7 +47,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.vehicle_km_logs l WHERE l.vehicle_id = NEW.vehicle_id AND l.odometer_end IS NULL AND l.id <> NEW.id) THEN
         RAISE EXCEPTION 'VEICULO_EM_USO: este veículo já está com outro motorista';
     END IF;
-    IF EXISTS (SELECT 1 FROM public.vehicle_km_logs l WHERE l.created_by = auth.uid() AND l.odometer_end IS NULL AND l.id <> NEW.id) THEN
+    IF EXISTS (SELECT 1 FROM public.vehicle_km_logs l WHERE l.created_by = auth.uid()::text AND l.odometer_end IS NULL AND l.id <> NEW.id) THEN
         RAISE EXCEPTION 'MOTORISTA_COM_VEICULO: devolva o veículo que está com você antes de pegar outro';
     END IF;
     RETURN NEW;
@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS public.vehicle_occurrences (
     resolution_note TEXT,
     resolved_at TIMESTAMP WITH TIME ZONE,
     resolved_by_name TEXT,
-    created_by UUID DEFAULT auth.uid(),
+    created_by TEXT DEFAULT auth.uid()::text,
     created_by_name TEXT,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now())
 );
@@ -120,13 +120,13 @@ ALTER TABLE public.vehicle_occurrences ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "occurrences: leitura" ON public.vehicle_occurrences;
 CREATE POLICY "occurrences: leitura" ON public.vehicle_occurrences FOR SELECT USING (
     public.user_role() = 'master'
-    OR (unidade_id = public.user_unidade_id() AND (NOT public.is_driver() OR created_by = auth.uid()))
+    OR (unidade_id = public.user_unidade_id() AND (NOT public.is_driver() OR created_by = auth.uid()::text))
 );
 -- Registro: qualquer um da unidade, sempre em nome de si mesmo (admin/master podem lançar por outra pessoa).
 DROP POLICY IF EXISTS "occurrences: registro" ON public.vehicle_occurrences;
 CREATE POLICY "occurrences: registro" ON public.vehicle_occurrences FOR INSERT WITH CHECK (
     public.user_role() = 'master'
-    OR (unidade_id = public.user_unidade_id() AND (created_by = auth.uid() OR public.user_role() = 'admin'))
+    OR (unidade_id = public.user_unidade_id() AND (created_by = auth.uid()::text OR public.user_role() = 'admin'))
 );
 -- Tratar (status, solução) e apagar: só admin/master.
 DROP POLICY IF EXISTS "occurrences: tratar (admin)" ON public.vehicle_occurrences;
@@ -154,7 +154,7 @@ BEGIN
     IF public.is_driver() THEN
         IF NEW.km_log_id IS NULL OR NOT EXISTS (
             SELECT 1 FROM public.vehicle_km_logs l
-             WHERE l.id = NEW.km_log_id AND l.vehicle_id = NEW.vehicle_id AND l.created_by = auth.uid()
+             WHERE l.id = NEW.km_log_id AND l.vehicle_id = NEW.vehicle_id AND l.created_by = auth.uid()::text
         ) THEN
             RAISE EXCEPTION 'OCORRENCIA_SEM_POSSE: registre a ocorrência com o veículo que está com você';
         END IF;
@@ -185,16 +185,16 @@ CREATE POLICY "driver: veiculos sem escrita (delete)" ON public.vehicles AS REST
 -- fecha só a dele que ainda está aberta, nunca apaga.
 DROP POLICY IF EXISTS "driver: km (insert)" ON public.vehicle_km_logs;
 CREATE POLICY "driver: km (insert)" ON public.vehicle_km_logs AS RESTRICTIVE FOR INSERT TO authenticated
-    WITH CHECK (NOT public.is_driver() OR created_by = auth.uid());
+    WITH CHECK (NOT public.is_driver() OR created_by = auth.uid()::text);
 DROP POLICY IF EXISTS "driver: km (update)" ON public.vehicle_km_logs;
 CREATE POLICY "driver: km (update)" ON public.vehicle_km_logs AS RESTRICTIVE FOR UPDATE TO authenticated
-    USING (NOT public.is_driver() OR (created_by = auth.uid() AND odometer_end IS NULL))
-    WITH CHECK (NOT public.is_driver() OR created_by = auth.uid());
+    USING (NOT public.is_driver() OR (created_by = auth.uid()::text AND odometer_end IS NULL))
+    WITH CHECK (NOT public.is_driver() OR created_by = auth.uid()::text);
 DROP POLICY IF EXISTS "driver: km (delete)" ON public.vehicle_km_logs;
 CREATE POLICY "driver: km (delete)" ON public.vehicle_km_logs AS RESTRICTIVE FOR DELETE TO authenticated USING (NOT public.is_driver());
 
 -- Todas as outras tabelas do sistema ficam fechadas para o motorista (OS, rotas, relatórios, orçamentos, gastos...).
--- Fora da lista: o perfil (já só enxerga o próprio), as unidades, os veículos/posse (acima) e as ocorrências.
+-- Fora da lista: o perfil (já só enxerga o próprio), as unidades, os veículos/posse e as ocorrências (acima) e as rotas (só leitura, abaixo).
 DO $$
 DECLARE
     t TEXT;
@@ -204,7 +204,7 @@ BEGIN
           FROM pg_class c
           JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
-           AND c.relname NOT IN ('profiles', 'unidades', 'vehicles', 'vehicle_km_logs', 'vehicle_occurrences')
+           AND c.relname NOT IN ('profiles', 'unidades', 'vehicles', 'vehicle_km_logs', 'vehicle_occurrences', 'routes')
     LOOP
         EXECUTE format('DROP POLICY IF EXISTS "driver: sem acesso" ON public.%I', t);
         EXECUTE format('CREATE POLICY "driver: sem acesso" ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING (NOT public.is_driver()) WITH CHECK (NOT public.is_driver())', t);
@@ -215,3 +215,13 @@ END $$;
 DROP POLICY IF EXISTS "driver: sem acesso a arquivos" ON storage.objects;
 CREATE POLICY "driver: sem acesso a arquivos" ON storage.objects AS RESTRICTIVE FOR ALL TO authenticated
     USING (NOT public.is_driver()) WITH CHECK (NOT public.is_driver());
+
+-- Rotas: o motorista vê todas as da unidade (só leitura). Quem rodou esta migration antes de existir esta parte
+-- tinha a tabela fechada para ele: a linha abaixo reabre a leitura.
+DROP POLICY IF EXISTS "driver: sem acesso" ON public.routes;
+DROP POLICY IF EXISTS "driver: rotas sem escrita (insert)" ON public.routes;
+CREATE POLICY "driver: rotas sem escrita (insert)" ON public.routes AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (NOT public.is_driver());
+DROP POLICY IF EXISTS "driver: rotas sem escrita (update)" ON public.routes;
+CREATE POLICY "driver: rotas sem escrita (update)" ON public.routes AS RESTRICTIVE FOR UPDATE TO authenticated USING (NOT public.is_driver()) WITH CHECK (NOT public.is_driver());
+DROP POLICY IF EXISTS "driver: rotas sem escrita (delete)" ON public.routes;
+CREATE POLICY "driver: rotas sem escrita (delete)" ON public.routes AS RESTRICTIVE FOR DELETE TO authenticated USING (NOT public.is_driver());
