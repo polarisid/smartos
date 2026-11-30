@@ -3,7 +3,7 @@
 
 import { cleanText, roundMoney } from "./quotes";
 
-export const DEFAULT_EXPENSE_CATEGORIES = ["Alimentação", "Hospedagem", "Outros"];
+export const DEFAULT_EXPENSE_CATEGORIES = ["Alimentação", "Hospedagem", "Abastecimento", "Outros"];
 export const MAX_EXPENSE_CATEGORIES = 20;
 
 export type RouteExpense = {

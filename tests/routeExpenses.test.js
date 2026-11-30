@@ -8,8 +8,8 @@ const mk = (over) => ({ id: "x", routeId: "r1", routeName: "Rota 1", category: "
 
 test("categorias: limpa, tira repetidas e cai no padrão quando vazia", () => {
     assert.deepEqual(r.normalizeExpenseCategories(["  Alimentação ", "alimentação", "", "Hospedagem", 5]), ["Alimentação", "Hospedagem"]);
-    assert.deepEqual(r.normalizeExpenseCategories(undefined), ["Alimentação", "Hospedagem", "Outros"]);
-    assert.deepEqual(r.normalizeExpenseCategories(["  "]), ["Alimentação", "Hospedagem", "Outros"]);
+    assert.deepEqual(r.normalizeExpenseCategories(undefined), ["Alimentação", "Hospedagem", "Abastecimento", "Outros"]);
+    assert.deepEqual(r.normalizeExpenseCategories(["  "]), ["Alimentação", "Hospedagem", "Abastecimento", "Outros"]);
 });
 
 test("totais por categoria e por rota", () => {
