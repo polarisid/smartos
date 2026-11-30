@@ -8,6 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { flushQueue, subscribe, subscribeSync, type PendingReportSummary, type SyncState } from "@/lib/offlineReportQueue";
 import { flushTrackingQueue, subscribeTracking } from "@/lib/offlineTrackingQueue";
 import { flushVehicleQueue, subscribeVehicleQueue } from "@/lib/offlineVehicleQueue";
+import { flushStockQueue, subscribeStockQueue } from "@/lib/offlineStockQueue";
 import { ageLabel, buildSyncOverview, type SyncOverviewState } from "@/lib/syncOverview";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +39,7 @@ export function SyncStatus() {
   const [sync, setSync] = useState<SyncState>({ isFlushing: false });
   const [tracking, setTracking] = useState(0);
   const [vehicle, setVehicle] = useState(0);
+  const [stock, setStock] = useState(0);
   const [online, setOnline] = useState(true);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,6 +53,7 @@ export function SyncStatus() {
     const offSync = subscribeSync(setSync);
     const offTracking = subscribeTracking(setTracking);
     const offVehicle = subscribeVehicleQueue(setVehicle);
+    const offStock = subscribeStockQueue(setStock);
     const updateOnline = () => setOnline(navigator.onLine);
     updateOnline();
     window.addEventListener("online", updateOnline);
@@ -59,7 +62,7 @@ export function SyncStatus() {
     // Pede ao navegador para não apagar os relatórios guardados quando faltar espaço no aparelho.
     void navigator.storage?.persist?.().catch(() => undefined);
     return () => {
-      offReports(); offSync(); offTracking(); offVehicle();
+      offReports(); offSync(); offTracking(); offVehicle(); offStock();
       window.removeEventListener("online", updateOnline);
       window.removeEventListener("offline", updateOnline);
       clearInterval(tick);
@@ -67,8 +70,8 @@ export function SyncStatus() {
   }, []);
 
   const overview = useMemo(
-    () => buildSyncOverview({ online, isFlushing: sync.isFlushing, reports, trackingCount: tracking, vehicleCount: vehicle, now }),
-    [online, sync.isFlushing, reports, tracking, vehicle, now],
+    () => buildSyncOverview({ online, isFlushing: sync.isFlushing, reports, trackingCount: tracking, vehicleCount: vehicle, stockCount: stock, now }),
+    [online, sync.isFlushing, reports, tracking, vehicle, stock, now],
   );
 
   // Quando a fila esvazia depois de ter itens, foi uma sincronização: guarda o horário.
@@ -99,11 +102,11 @@ export function SyncStatus() {
         toast({ variant: "destructive", title: "Sem internet no momento", description: "Assim que a conexão voltar, tudo é enviado sozinho." });
         return;
       }
-      const [r, t, v] = await Promise.all([flushQueue(), flushTrackingQueue(), flushVehicleQueue()]);
+      const [r, t, v, s] = await Promise.all([flushQueue(), flushTrackingQueue(), flushVehicleQueue(), flushStockQueue()]);
       const failed = r.status === "done" && r.failed > 0;
       if (failed) toast({ variant: "destructive", title: "Não foi possível enviar tudo", description: r.status === "done" ? r.error : undefined });
       else if (r.status === "skipped-running") toast({ title: "Já está enviando", description: "Acompanhe o andamento aqui." });
-      else if ((r.status === "done" && r.sent > 0) || t.sent > 0 || v.sent > 0) toast({ title: "Envio concluído" });
+      else if ((r.status === "done" && r.sent > 0) || t.sent > 0 || v.sent > 0 || s.sent > 0) toast({ title: "Envio concluído" });
       else toast({ title: "Nada pendente", description: "Tudo já está sincronizado." });
     } finally {
       setBusy(false);
@@ -166,7 +169,7 @@ export function SyncStatus() {
               <div className="flex flex-col items-center gap-1 py-6 text-center text-muted-foreground">
                 <CheckCircle2 className="h-8 w-8 text-emerald-600" />
                 <p className="font-medium text-foreground">Nada esperando envio</p>
-                <p className="text-xs">Relatórios, rastreios e registros de veículo estão salvos no servidor.</p>
+                <p className="text-xs">Relatórios, rastreios, registros de veículo e retiradas de estoque estão salvos no servidor.</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -197,6 +200,11 @@ export function SyncStatus() {
                 {overview.vehicleCount > 0 && (
                   <div className="flex items-center justify-between rounded-lg border p-3">
                     <span>Km / abastecimentos</span><strong className="tabular-nums">{overview.vehicleCount}</strong>
+                  </div>
+                )}
+                {overview.stockCount > 0 && (
+                  <div className="flex items-center justify-between rounded-lg border p-3">
+                    <span>Retiradas / devoluções de estoque</span><strong className="tabular-nums">{overview.stockCount}</strong>
                   </div>
                 )}
               </div>

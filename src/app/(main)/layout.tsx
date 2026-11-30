@@ -21,6 +21,8 @@ import { useTrackingQueue } from "@/hooks/useTrackingQueue";
 import { flushTrackingQueue } from "@/lib/offlineTrackingQueue";
 import { flushVehicleQueue } from "@/lib/offlineVehicleQueue";
 import { useVehicleQueue } from "@/hooks/useVehicleQueue";
+import { flushStockQueue } from "@/lib/offlineStockQueue";
+import { useStockQueue } from "@/hooks/useStockQueue";
 import { useQueryClient } from "@tanstack/react-query";
 import { QueryCachePersistence } from "@/components/QueryCachePersistence";
 import { SyncStatus } from "@/components/SyncStatus";
@@ -216,6 +218,28 @@ function VehicleQueueNotice() {
   );
 }
 
+// Retiradas e devoluções de ferramentas/insumos feitas sem internet: sobem sozinhas quando a conexão volta, de qualquer tela.
+function StockQueueNotice() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const pending = useStockQueue((r) => {
+    queryClient.invalidateQueries({ queryKey: ["stock-items"] });
+    queryClient.invalidateQueries({ queryKey: ["stock-movements"] });
+    if (r.sent > 0) toast({ title: "Estoque: registros enviados", description: `${r.sent} retirada(s)/devolução(ões) que estavam guardadas no aparelho foram salvas.` });
+    if (r.rejected > 0) toast({ variant: "destructive", title: "Registros de estoque não enviados", description: `${r.rejected} registro(s) foram recusados pelo servidor${r.reasons?.length ? `: ${r.reasons.join(" ")}` : ""}. Confira em "Ferramentas e insumos" e lance de novo.` });
+  });
+  if (pending === 0) return null;
+  return (
+    <div className="border-b border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 text-sm px-4 py-2 flex items-center gap-2">
+      <CloudUpload className="h-4 w-4 shrink-0" />
+      <span className="flex-1">{pending} retirada(s)/devolução(ões) de estoque guardada(s) no aparelho — serão enviadas sozinhas quando houver internet.</span>
+      <Button variant="ghost" size="sm" className="h-7 shrink-0 hover:bg-black/5 dark:hover:bg-white/10" onClick={() => { void flushStockQueue(); }}>
+        Enviar agora
+      </Button>
+    </div>
+  );
+}
+
 // OS começada no lançamento e ainda não salva: aparece nas outras telas para o técnico não esquecer dela.
 // O lançamento guarda o rascunho no aparelho ('serviceOrderFormData') e marca a OS salva em 'serviceOrderSavedNumber'.
 function DraftOrderNotice() {
@@ -302,6 +326,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
               <OfflineQueueBanner />
               <TrackingQueueNotice />
               <VehicleQueueNotice />
+              <StockQueueNotice />
               <DraftOrderNotice />
             </div>
             <PushPrompt />

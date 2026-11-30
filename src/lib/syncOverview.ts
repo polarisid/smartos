@@ -20,6 +20,8 @@ export type SyncOverview = {
     reports: { localId: string; title: string; photoCount: number; age: string; attempts: number; lastError?: string; memoryOnly: boolean }[];
     trackingCount: number;
     vehicleCount: number;
+    /** Retiradas/devoluções de ferramentas e insumos esperando envio. */
+    stockCount: number;
     /** Relatório que só existe na memória da aba: fechar a página perde o relatório. */
     hasMemoryOnly: boolean;
     /** Frase curta para o botão/título. */
@@ -45,6 +47,7 @@ export function buildSyncOverview(input: {
     reports: SyncReportLike[];
     trackingCount: number;
     vehicleCount: number;
+    stockCount?: number;
     now: number;
 }): SyncOverview {
     const reports = [...input.reports]
@@ -58,7 +61,8 @@ export function buildSyncOverview(input: {
             lastError: r.lastError,
             memoryOnly: !!r.memoryOnly,
         }));
-    const totalPending = reports.length + input.trackingCount + input.vehicleCount;
+    const stockCount = input.stockCount ?? 0;
+    const totalPending = reports.length + input.trackingCount + input.vehicleCount + stockCount;
     const hasError = reports.some(r => r.lastError);
     const hasMemoryOnly = reports.some(r => r.memoryOnly);
 
@@ -73,6 +77,7 @@ export function buildSyncOverview(input: {
     if (reports.length) parts.push(plural(reports.length, "relatório", "relatórios"));
     if (input.trackingCount) parts.push(plural(input.trackingCount, "rastreio", "rastreios"));
     if (input.vehicleCount) parts.push(plural(input.vehicleCount, "registro de veículo", "registros de veículo"));
+    if (stockCount) parts.push(plural(stockCount, "retirada de estoque", "retiradas de estoque"));
     const list = parts.join(", ");
 
     const headline =
@@ -82,5 +87,5 @@ export function buildSyncOverview(input: {
         : state === "error" ? `Falha ao enviar · ${list}`
         : `Aguardando envio · ${list}`;
 
-    return { state, totalPending, reports, trackingCount: input.trackingCount, vehicleCount: input.vehicleCount, hasMemoryOnly, headline };
+    return { state, totalPending, reports, trackingCount: input.trackingCount, vehicleCount: input.vehicleCount, stockCount, hasMemoryOnly, headline };
 }
