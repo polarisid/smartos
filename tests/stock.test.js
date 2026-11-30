@@ -240,3 +240,14 @@ test("insumo com código de peça conta as peças lançadas nas rotas do técnic
   assert.equal(row.state, "ok");
   assert.match(lib.usageRuleLabel(item), /peça fita-oc na rota/);
 });
+
+test("sortRequests: pendentes primeiro (mais antigas no topo), depois as demais da mais recente para a mais antiga", () => {
+  const r = (id, status, requestedAt) => ({ id, itemId: "i1", quantity: 1, technicianId: "t1", status, requestedAt });
+  const out = lib.sortRequests([
+    r("a", "atendida", "2026-05-01T10:00:00Z"),
+    r("b", "pendente", "2026-05-03T10:00:00Z"),
+    r("c", "recusada", "2026-05-02T10:00:00Z"),
+    r("d", "pendente", "2026-05-02T09:00:00Z"),
+  ]).map(x => x.id);
+  assert.deepEqual(out, ["d", "b", "c", "a"]);
+});

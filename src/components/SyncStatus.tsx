@@ -169,7 +169,7 @@ export function SyncStatus() {
               <div className="flex flex-col items-center gap-1 py-6 text-center text-muted-foreground">
                 <CheckCircle2 className="h-8 w-8 text-emerald-600" />
                 <p className="font-medium text-foreground">Nada esperando envio</p>
-                <p className="text-xs">Relatórios, rastreios, registros de veículo e retiradas de estoque estão salvos no servidor.</p>
+                <p className="text-xs">Relatórios, rastreios, registros de veículo e pedidos de estoque estão salvos no servidor.</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -204,7 +204,7 @@ export function SyncStatus() {
                 )}
                 {overview.stockCount > 0 && (
                   <div className="flex items-center justify-between rounded-lg border p-3">
-                    <span>Retiradas / devoluções de estoque</span><strong className="tabular-nums">{overview.stockCount}</strong>
+                    <span>Pedidos / devoluções de estoque</span><strong className="tabular-nums">{overview.stockCount}</strong>
                   </div>
                 )}
               </div>

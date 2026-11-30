@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import type { ClosedAs, MovementKind, StockEquipment, StockItem, StockKind, StockMovement } from "@/lib/stock";
+import type { ClosedAs, MovementKind, RequestStatus, StockEquipment, StockItem, StockKind, StockMovement, StockRequest } from "@/lib/stock";
 
 export type StockItemInput = Omit<StockItem, "id" | "stockQty">;
 
@@ -66,6 +66,32 @@ const movementFromDb = (r: any): StockMovement => ({
   createdBy: r.created_by ?? undefined,
   createdByName: r.created_by_name ?? undefined,
 });
+
+const requestFromDb = (r: any): StockRequest => ({
+  id: r.id,
+  itemId: r.item_id,
+  quantity: num(r.quantity),
+  technicianId: r.technician_id,
+  technicianName: r.technician_name ?? undefined,
+  note: r.note ?? undefined,
+  requestedAt: r.requested_at,
+  status: (["atendida", "recusada", "cancelada"].includes(r.status) ? r.status : "pendente") as RequestStatus,
+  handledAt: r.handled_at ?? undefined,
+  handledByName: r.handled_by_name ?? undefined,
+  handledNote: r.handled_note ?? undefined,
+  deliveredQty: r.delivered_qty != null ? num(r.delivered_qty) : undefined,
+});
+
+/** id gerado no aparelho: reenviar a mesma solicitação (fila offline) não duplica. */
+export type RequestInput = {
+  id?: string;
+  itemId: string;
+  quantity: number;
+  technicianId: string;
+  technicianName?: string;
+  note?: string;
+  requestedAt?: string;
+};
 
 export const isAlreadySaved = (error: any) => error?.code === "23505";
 
@@ -187,5 +213,81 @@ export const stockService = {
 
   async removeMovement(id: string): Promise<void> {
     await write("stock_movements", q => q.delete().eq("id", id), "O lançamento não foi apagado (sem permissão ou já removido).");
+  },
+
+  // ── Solicitações ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /** Admin recebe todas da unidade; o técnico só as dele (RLS). Mais recentes primeiro. */
+  async getRequests(unidadeId?: string | null, opts?: { technicianId?: string; limit?: number }): Promise<StockRequest[]> {
+    let query = supabase.from("stock_requests").select("*").order("requested_at", { ascending: false }).limit(opts?.limit ?? 500);
+    if (unidadeId) query = query.eq("unidade_id", unidadeId);
+    if (opts?.technicianId) query = query.eq("technician_id", opts.technicianId);
+    const { data, error } = await query;
+    if (error) throw error;
+    return (data || []).map(requestFromDb);
+  },
+
+  async createRequest(input: RequestInput, unidadeId?: string | null): Promise<string> {
+    const { data, error } = await supabase
+      .from("stock_requests")
+      .insert({
+        ...(input.id ? { id: input.id } : {}),
+        item_id: input.itemId,
+        quantity: input.quantity,
+        technician_id: input.technicianId,
+        technician_name: clean(input.technicianName) || null,
+        note: input.note?.trim() || null,
+        ...(input.requestedAt ? { requested_at: input.requestedAt } : {}),
+        ...(unidadeId ? { unidade_id: unidadeId } : {}),
+      } as any)
+      .select("id")
+      .single();
+    if (error) {
+      if (input.id && isAlreadySaved(error)) return input.id;
+      throw error;
+    }
+    return data.id;
+  },
+
+  /** O técnico desiste de um pedido que ainda está pendente. Repetir não dá erro. */
+  async cancelRequest(id: string): Promise<void> {
+    const { data, error } = await supabase
+      .from("stock_requests")
+      .update({ status: "cancelada", handled_at: new Date().toISOString() } as any)
+      .eq("id", id)
+      .eq("status", "pendente")
+      .select("id");
+    if (error) throw error;
+    if (data && data.length > 0) return;
+    const { data: current, error: readError } = await supabase.from("stock_requests").select("id, status").eq("id", id).maybeSingle();
+    if (readError) throw readError;
+    if (current?.status === "cancelada") return;
+    throw new Error("Não foi possível cancelar: o pedido já foi tratado ou não existe mais.");
+  },
+
+  /** Admin: marca como entregue (depois de registrar a saída) ou recusada. Só mexe no que ainda está pendente. */
+  async resolveRequest(id: string, status: "atendida" | "recusada", opts: { byName?: string; note?: string; deliveredQty?: number }): Promise<void> {
+    const { data, error } = await supabase
+      .from("stock_requests")
+      .update({
+        status,
+        handled_at: new Date().toISOString(),
+        handled_by_name: opts.byName || null,
+        handled_note: opts.note?.trim() || null,
+        delivered_qty: status === "atendida" ? opts.deliveredQty ?? null : null,
+      } as any)
+      .eq("id", id)
+      .eq("status", "pendente")
+      .select("id");
+    if (error) throw error;
+    if (data && data.length > 0) return;
+    const { data: current, error: readError } = await supabase.from("stock_requests").select("id, status").eq("id", id).maybeSingle();
+    if (readError) throw readError;
+    if (current && current.status === status) return;
+    throw new Error("Este pedido já foi tratado (ou cancelado pelo técnico).");
+  },
+
+  async removeRequest(id: string): Promise<void> {
+    await write("stock_requests", q => q.delete().eq("id", id), "O pedido não foi apagado (sem permissão ou já removido).");
   },
 };

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushStockQueue, subscribeStockQueue, type FlushStockResult } from "@/lib/offlineStockQueue";
 
 /**
- * Mantém a fila de retiradas/devoluções de estoque do aparelho sendo enviada (ao abrir, ao voltar a internet e a cada
+ * Mantém a fila de solicitações/devoluções de estoque do aparelho sendo enviada (ao abrir, ao voltar a internet e a cada
  * minuto) e devolve quantos itens ainda aguardam envio. `onResult` roda quando algo foi enviado ou recusado.
  */
 export function useStockQueue(onResult?: (r: FlushStockResult) => void): number {

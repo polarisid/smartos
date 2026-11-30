@@ -49,6 +49,43 @@ export type StockMovement = {
     createdByName?: string;
 };
 
+// ── Solicitações de material (o técnico pede, o admin entrega) ────────────────────────────────────────────────────────
+
+export type RequestStatus = "pendente" | "atendida" | "recusada" | "cancelada";
+
+export type StockRequest = {
+    id: string;
+    itemId: string;
+    quantity: number;
+    technicianId: string;
+    technicianName?: string;
+    note?: string;
+    /** Quando foi pedida (ISO). */
+    requestedAt: string;
+    status: RequestStatus;
+    handledAt?: string;
+    handledByName?: string;
+    /** Motivo da recusa ou observação da entrega. */
+    handledNote?: string;
+    /** Quantidade que o admin entregou (pode ser menor que a pedida). */
+    deliveredQty?: number;
+};
+
+export const REQUEST_LABELS: Record<RequestStatus, string> = {
+    pendente: "Aguardando entrega",
+    atendida: "Entregue",
+    recusada: "Recusada",
+    cancelada: "Cancelada",
+};
+
+/** Pendentes primeiro (mais antigas no topo: foram pedidas há mais tempo); depois as demais, da mais recente para a mais antiga. */
+export function sortRequests(list: StockRequest[]): StockRequest[] {
+    const rank = (r: StockRequest) => (r.status === "pendente" ? 0 : 1);
+    return [...list].sort((a, b) =>
+        rank(a) - rank(b)
+        || (a.status === "pendente" ? a.requestedAt.localeCompare(b.requestedAt) : b.requestedAt.localeCompare(a.requestedAt)));
+}
+
 export const STOCK_KINDS: { value: StockKind; label: string; hint: string }[] = [
     { value: "ferramenta", label: "Ferramenta (devolvível)", hint: "Fica em posse do técnico até devolver." },
     { value: "insumo", label: "Insumo (consumível)", hint: "Só baixa o estoque (fita, cola, pano...)." },

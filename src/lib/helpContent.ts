@@ -159,7 +159,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         summary: "Controla o que sai do estoque para cada técnico: ferramentas que precisam voltar e insumos que se gastam (fita de open cell, cola, pano...).",
         steps: [
             "Em “Novo item”, escolha o tipo: Ferramenta (devolvível, fica em posse do técnico até voltar) ou Insumo (só baixa o estoque). Informe a unidade de medida, o estoque inicial e o mínimo.",
-            "Use “Entregar” para registrar a saída em nome de um técnico, “Entrada” para repor o estoque e o botão de ajuste para corrigir o saldo depois de uma contagem.",
+            "Aba “Pedidos”: o técnico solicita o material pelo celular; toque em “Entregar” (confirma a quantidade, dá baixa no estoque e fica no nome dele) ou em “Recusar” (com o motivo). O número na aba mostra quantos esperam.",
+            "Você também pode usar “Entregar” direto no item, “Entrada” para repor o estoque e o botão de ajuste para corrigir o saldo depois de uma contagem.",
             "Aba “Em posse”: mostra quem está com cada ferramenta e há quantos dias. Registre a devolução ou dê baixa se ela foi perdida ou quebrou (a baixa não devolve ao estoque).",
             "Aba “Consumo”: para insumos com regra, conta os reparos que o técnico fez desde a última entrega e avisa quando a quantidade entregue já rendeu o previsto.",
             "Aba “Histórico”: todas as movimentações, com filtro por item, técnico e período. “Exportar planilha” gera Estoque, Em posse, Consumo e Histórico.",
@@ -167,9 +168,9 @@ export const HELP_SECTIONS: HelpSection[] = [
         tips: [
             "Regra de consumo (no cadastro do insumo): escolha o equipamento, os códigos de reparo (ex.: A10, troca de LCD) e quantos reparos cada unidade rende. Ex.: 1 rolo de fita de open cell = 40 reparos de TV com código A10.",
             "Outra forma de dar baixa: em “Como contar o consumo” escolha “Por peça lançada na rota” e informe o código da peça. Toda vez que essa peça for lançada numa OS da rota do técnico, o consumo dele aumenta (a quantidade da peça conta). Precisa da migration 42 no banco.",
-            "A retirada é sempre registrada, mesmo acima do saldo: o estoque fica negativo e aparece em vermelho.",
+            "A entrega é sempre registrada, mesmo acima do saldo: o estoque fica negativo e aparece em vermelho.",
             "Item que já teve movimentação não pode ser apagado: desative-o. Lançamento errado pode ser apagado e o estoque volta ao que era.",
-            "O técnico também pode retirar e devolver pelo celular, com ou sem internet. Motorista não tem acesso.",
+            "O técnico só solicita (não retira sozinho) e devolve as ferramentas dele pelo celular, com ou sem internet. Precisa da migration 43. Motorista não tem acesso.",
         ],
     },
     {
@@ -229,18 +230,19 @@ export const HELP_SECTIONS: HelpSection[] = [
     },
     {
         id: "estoque-tecnico",
-        title: "Retirar ferramentas e insumos",
+        title: "Pedir ferramentas e insumos",
         audience: "tech",
         where: "Menu → Ferramentas e insumos",
-        summary: "Registre o que você retirou do estoque. A retirada fica no seu nome e funciona sem internet.",
+        summary: "Peça o material de que precisa. O administrador entrega e a entrega fica no seu nome. Funciona sem internet.",
         steps: [
-            "Escolha o item, informe a quantidade e toque em “Registrar retirada”. A observação é opcional.",
-            "Ferramentas ficam em “Comigo agora” até você devolver: toque em “Devolver” quando terminar de usar.",
+            "Escolha o item, informe a quantidade e toque em “Enviar pedido”. A observação é opcional.",
+            "Acompanhe em “Meus pedidos”: aguardando entrega, entregue ou recusada (com o motivo). Enquanto aguarda, dá para cancelar.",
+            "Ferramentas entregues ficam em “Comigo agora” até você devolver: toque em “Devolver” quando terminar de usar.",
             "Insumos (fita, cola, pano...) só baixam o estoque, não precisam ser devolvidos.",
-            "Sem internet, o registro fica guardado no aparelho (“aguardando envio”) e sobe sozinho quando o sinal voltar.",
+            "Sem internet, o pedido fica guardado no aparelho (“aguardando envio”) e sobe sozinho quando o sinal voltar.",
         ],
         tips: [
-            "Se o sistema mostrar menos do que você precisa, a retirada é registrada mesmo assim e o administrador é avisado.",
+            "Se o sistema mostrar menos do que você precisa, o pedido é enviado mesmo assim; o administrador vê o saldo na hora de entregar.",
             "Ferramenta perdida ou danificada? Avise o administrador: só ele dá baixa.",
         ],
     },

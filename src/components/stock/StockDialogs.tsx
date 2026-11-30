@@ -195,7 +195,7 @@ export function StockItemDialog({ open, item, saving, onClose, onSave }: {
           <div className="flex items-center justify-between rounded-lg border p-3">
             <div>
               <p className="text-sm font-medium">Ativo</p>
-              <p className="text-xs text-muted-foreground">Item desativado não aparece para retirada.</p>
+              <p className="text-xs text-muted-foreground">Item desativado não aparece para o técnico pedir.</p>
             </div>
             <Switch checked={isActive} onCheckedChange={setIsActive} />
           </div>
@@ -221,10 +221,12 @@ const MODE_COPY: Record<MoveMode, { title: string; description: string; button: 
   ajuste: { title: "Ajuste de inventário", description: "Corrige o saldo depois de uma contagem. Use + para sobra e − para falta.", button: "Registrar ajuste" },
 };
 
-export function StockMoveDialog({ open, mode, item, technicians, saving, onClose, onSave }: {
+export function StockMoveDialog({ open, mode, item, technicians, preset, saving, onClose, onSave }: {
   open: boolean;
   mode: MoveMode;
   item: StockItem | null;
+  /** Entrega que atende um pedido: já vem com técnico, quantidade e observação do pedido. */
+  preset?: { technicianId: string; quantity: number; note?: string } | null;
   technicians: { id: string; name: string }[];
   saving: boolean;
   onClose: () => void;
@@ -237,11 +239,11 @@ export function StockMoveDialog({ open, mode, item, technicians, saving, onClose
 
   useEffect(() => {
     if (!open) return;
-    setQty(mode === "saida" ? "1" : "");
-    setTechId("");
-    setNote("");
+    setQty(preset ? formatQty(preset.quantity).replace(".", ",") : mode === "saida" ? "1" : "");
+    setTechId(preset?.technicianId ?? "");
+    setNote(preset?.note ?? "");
     setError("");
-  }, [open, mode, item]);
+  }, [open, mode, item, preset]);
 
   if (!item) return null;
   const copy = MODE_COPY[mode];
@@ -290,6 +292,37 @@ export function StockMoveDialog({ open, mode, item, technicians, saving, onClose
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancelar</Button>
           <Button onClick={submit} disabled={saving}>{saving ? "Salvando..." : copy.button}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ── Recusar pedido ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+export function StockRefuseDialog({ open, description, saving, onClose, onSave }: {
+  open: boolean;
+  description: string;
+  saving: boolean;
+  onClose: () => void;
+  onSave: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  useEffect(() => { if (open) setReason(""); }, [open]);
+  return (
+    <Dialog open={open} onOpenChange={o => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Recusar pedido</DialogTitle>
+          <DialogDescription>{description} O técnico vê o motivo.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          <Label>Motivo (opcional)</Label>
+          <Textarea rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="Ex.: sem estoque, volte na sexta" />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={saving}>Voltar</Button>
+          <Button variant="destructive" disabled={saving} onClick={() => onSave(reason.trim())}>{saving ? "Salvando..." : "Recusar"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

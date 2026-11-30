@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, FileSpreadsheet, Package, Pencil, Plus, Search, SlidersHorizontal, Trash2, Undo2, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Check, FileSpreadsheet, Package, Pencil, Plus, Search, SlidersHorizontal, Trash2, Undo2, XCircle } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { StockCloseDialog, StockItemDialog, StockMoveDialog, type ItemFormResult, type MoveMode, type MoveResult } from "@/components/stock/StockDialogs";
+import { StockCloseDialog, StockItemDialog, StockMoveDialog, StockRefuseDialog, type ItemFormResult, type MoveMode, type MoveResult } from "@/components/stock/StockDialogs";
 import { HelpTip } from "@/components/HelpTip";
 import { NewBadge } from "@/components/NewBadge";
 import { useAuth } from "@/context/AuthContext";
@@ -20,10 +20,10 @@ import { useToast } from "@/hooks/use-toast";
 import { useTechnicians } from "@/hooks/queries";
 import { downloadSpreadsheet } from "@/lib/spreadsheetXml";
 import {
-  CONSUMPTION_LABELS, LEVEL_LABELS, MOVEMENT_LABELS, closedLabel, consumptionReport, consumptionSheet, consumptionSince, filterItems,
+  CONSUMPTION_LABELS, LEVEL_LABELS, MOVEMENT_LABELS, REQUEST_LABELS, closedLabel, consumptionReport, consumptionSheet, consumptionSince, filterItems,
   filterMovements, formatQty, heldByTechnician, heldLabel, heldSheet, heldTools, kindLabel, movementTotals, movementsSheet, qtyWithUnit,
-  sortItems, stockErrorMessage, stockLevel, stockSheet, stockSummary, usageRuleLabel,
-  type ConsumptionState, type MovementKind, type StockItem, type StockKind, type StockLevel, type StockMovement,
+  sortItems, sortRequests, stockErrorMessage, stockLevel, stockSheet, stockSummary, usageRuleLabel,
+  type ConsumptionState, type MovementKind, type StockItem, type StockKind, type StockLevel, type StockMovement, type StockRequest,
 } from "@/lib/stock";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
 import { routeService } from "@/services/supabase/routeService";
@@ -61,7 +61,12 @@ export default function AdminEstoquePage() {
   const { data: loans = [] } = useQuery({
     queryKey: ["stock-movements", "loans", ...keyBase], queryFn: () => stockService.getOpenLoans(activeUnidadeId), enabled,
   });
+  const { data: requests = [] } = useQuery({
+    queryKey: ["stock-requests", "all", ...keyBase], queryFn: () => stockService.getRequests(activeUnidadeId), enabled,
+  });
   const { data: technicians = [] } = useTechnicians();
+  const sortedRequests = useMemo(() => sortRequests(requests), [requests]);
+  const pendingRequests = requests.filter(r => r.status === "pendente").length;
 
   const itemById = useMemo(() => new Map(items.map(i => [i.id, i])), [items]);
   const itemName = (id: string) => itemById.get(id)?.name ?? "Item removido";
@@ -70,6 +75,7 @@ export default function AdminEstoquePage() {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["stock-items"] });
     queryClient.invalidateQueries({ queryKey: ["stock-movements"] });
+    queryClient.invalidateQueries({ queryKey: ["stock-requests"] });
   };
 
   // ---- Estoque ----
@@ -84,7 +90,8 @@ export default function AdminEstoquePage() {
   );
 
   const [itemDialog, setItemDialog] = useState<{ item: StockItem | null } | null>(null);
-  const [moveDialog, setMoveDialog] = useState<{ mode: MoveMode; item: StockItem } | null>(null);
+  const [moveDialog, setMoveDialog] = useState<{ mode: MoveMode; item: StockItem; request?: StockRequest } | null>(null);
+  const [refuseRequest, setRefuseRequest] = useState<StockRequest | null>(null);
   const [closeDialog, setCloseDialog] = useState<{ movement: StockMovement; as: "devolvida" | "baixada" } | null>(null);
   const [itemToDelete, setItemToDelete] = useState<StockItem | null>(null);
   const [movementToDelete, setMovementToDelete] = useState<StockMovement | null>(null);
@@ -126,15 +133,34 @@ export default function AdminEstoquePage() {
     if (!moveDialog) return;
     setSaving(true);
     try {
+      const req = moveDialog.request;
+      // Atendendo um pedido, a saída usa o id do pedido: se a segunda etapa falhar e você tentar de novo, não duplica.
       await stockService.createMovement({
+        ...(req ? { id: req.id } : {}),
         itemId: moveDialog.item.id, kind: moveDialog.mode, quantity: r.quantity, technicianId: r.technicianId,
         technicianName: r.technicianName, note: r.note, createdByName: appUser?.name,
       }, activeUnidadeId);
-      toast({ title: moveDialog.mode === "entrada" ? "Entrada registrada" : moveDialog.mode === "saida" ? "Entrega registrada" : "Ajuste registrado" });
+      if (req) await stockService.resolveRequest(req.id, "atendida", { byName: appUser?.name, deliveredQty: r.quantity });
+      toast({ title: req ? "Pedido entregue" : moveDialog.mode === "entrada" ? "Entrada registrada" : moveDialog.mode === "saida" ? "Entrega registrada" : "Ajuste registrado" });
       setMoveDialog(null);
       refresh();
     } catch (e: any) {
       fail("Erro ao registrar", e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveRefuse = async (reason: string) => {
+    if (!refuseRequest) return;
+    setSaving(true);
+    try {
+      await stockService.resolveRequest(refuseRequest.id, "recusada", { byName: appUser?.name, note: reason });
+      toast({ title: "Pedido recusado" });
+      setRefuseRequest(null);
+      refresh();
+    } catch (e: any) {
+      fail("Erro ao recusar o pedido", e);
     } finally {
       setSaving(false);
     }
@@ -275,6 +301,7 @@ export default function AdminEstoquePage() {
       <Tabs defaultValue="stock">
         <TabsList className="flex h-auto flex-wrap">
           <TabsTrigger value="stock">Estoque</TabsTrigger>
+          <TabsTrigger value="requests">Pedidos{pendingRequests > 0 ? ` (${pendingRequests})` : ""}</TabsTrigger>
           <TabsTrigger value="held">Em posse{held.length > 0 ? ` (${held.length})` : ""}</TabsTrigger>
           <TabsTrigger value="consumption">Consumo{consumptionAlerts > 0 ? ` (${consumptionAlerts})` : ""}</TabsTrigger>
           <TabsTrigger value="history">Histórico</TabsTrigger>
@@ -285,7 +312,7 @@ export default function AdminEstoquePage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Estoque atual</CardTitle>
-              <CardDescription>Itens com alerta aparecem primeiro. A retirada é sempre registrada, mesmo acima do saldo.</CardDescription>
+              <CardDescription>Itens com alerta aparecem primeiro. A entrega é sempre registrada, mesmo acima do saldo.</CardDescription>
               <div className="flex flex-wrap items-center gap-2 pt-2">
                 <div className="relative min-w-[180px] flex-1">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -335,6 +362,53 @@ export default function AdminEstoquePage() {
                               <Button size="icon" variant="ghost" className="h-8 w-8" title="Editar" onClick={() => setItemDialog({ item: i })}><Pencil className="h-4 w-4" /></Button>
                               <Button size="icon" variant="ghost" className="h-8 w-8 text-destructive" title="Apagar" onClick={() => setItemToDelete(i)}><Trash2 className="h-4 w-4" /></Button>
                             </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ───────── Pedidos dos técnicos ───────── */}
+        <TabsContent value="requests" className="mt-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Pedidos de material</CardTitle>
+              <CardDescription>O técnico pede pelo celular; você entrega (a entrega dá baixa no estoque e fica no nome dele) ou recusa.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {sortedRequests.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Nenhum pedido até agora.</p> : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Pedido em</TableHead><TableHead>Técnico</TableHead><TableHead>Item</TableHead><TableHead className="text-right">Qtd.</TableHead><TableHead>Observação</TableHead><TableHead>Situação</TableHead><TableHead className="text-right">Ação</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {sortedRequests.map(r => {
+                      const it = itemById.get(r.itemId);
+                      return (
+                        <TableRow key={r.id}>
+                          <TableCell className="whitespace-nowrap text-sm">{when(r.requestedAt)}</TableCell>
+                          <TableCell className="font-medium">{r.technicianName || "—"}</TableCell>
+                          <TableCell>{it ? it.name : "Item removido"}{it && it.stockQty < r.quantity && r.status === "pendente" && <span className="block text-xs text-amber-600">Estoque: {qtyWithUnit(it.stockQty, it.unit)}</span>}</TableCell>
+                          <TableCell className="text-right">{formatQty(r.quantity)} {it?.unit}</TableCell>
+                          <TableCell className="max-w-[16rem] text-sm text-muted-foreground">{r.handledNote ? `${r.note ? `${r.note} · ` : ""}${r.status === "recusada" ? "Motivo: " : ""}${r.handledNote}` : r.note}</TableCell>
+                          <TableCell>
+                            <Badge variant={r.status === "pendente" ? "default" : r.status === "atendida" ? "secondary" : "outline"}>{REQUEST_LABELS[r.status]}</Badge>
+                            {r.status !== "pendente" && r.handledAt && <span className="block text-xs text-muted-foreground">{when(r.handledAt)}{r.handledByName ? ` · ${r.handledByName}` : ""}</span>}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {r.status === "pendente" && (
+                              <div className="flex justify-end gap-1">
+                                <Button size="sm" disabled={!it?.isActive} onClick={() => it && setMoveDialog({ mode: "saida", item: it, request: r })}><Check className="mr-1 h-3.5 w-3.5" /> Entregar</Button>
+                                <Button size="sm" variant="outline" className="text-destructive" onClick={() => setRefuseRequest(r)}><XCircle className="mr-1 h-3.5 w-3.5" /> Recusar</Button>
+                              </div>
+                            )}
                           </TableCell>
                         </TableRow>
                       );
@@ -512,7 +586,12 @@ export default function AdminEstoquePage() {
       <StockItemDialog open={!!itemDialog} item={itemDialog?.item ?? null} saving={saving} onClose={() => setItemDialog(null)} onSave={saveItem} />
       <StockMoveDialog
         open={!!moveDialog} mode={moveDialog?.mode ?? "entrada"} item={moveDialog?.item ?? null} technicians={technicians}
+        preset={moveDialog?.request ? { technicianId: moveDialog.request.technicianId, quantity: moveDialog.request.quantity, note: moveDialog.request.note } : null}
         saving={saving} onClose={() => setMoveDialog(null)} onSave={saveMove}
+      />
+      <StockRefuseDialog
+        open={!!refuseRequest} saving={saving} onClose={() => setRefuseRequest(null)} onSave={saveRefuse}
+        description={refuseRequest ? `${refuseRequest.technicianName || "Técnico"} pediu ${formatQty(refuseRequest.quantity)} de ${itemName(refuseRequest.itemId)}.` : ""}
       />
       <StockCloseDialog
         open={!!closeDialog} as={closeDialog?.as ?? "devolvida"} saving={saving} onClose={() => setCloseDialog(null)} onSave={saveClose}

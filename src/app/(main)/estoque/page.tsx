@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { AlertTriangle, CloudUpload, PackageMinus, Undo2, Wrench } from "lucide-react";
+import { AlertTriangle, CloudUpload, PackagePlus, Undo2, Wrench, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,9 +17,12 @@ import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { stockService } from "@/services/supabase/stockService";
 import {
-  pendingStockReturns, pendingStockWithdrawals, saveStockReturn, saveStockWithdrawal, subscribeStockQueue,
+  cancelStockRequest, pendingStockRequests, pendingStockReturns, saveStockRequest, saveStockReturn, subscribeStockQueue,
 } from "@/lib/offlineStockQueue";
-import { closedLabel, formatQty, heldLabel, kindLabel, parseQuantity, qtyWithUnit, stockErrorMessage, stockLevel, wholeDays, type StockMovement } from "@/lib/stock";
+import {
+  REQUEST_LABELS, closedLabel, formatQty, heldLabel, kindLabel, parseQuantity, qtyWithUnit, sortRequests, stockErrorMessage, stockLevel, wholeDays,
+  type StockMovement, type StockRequest,
+} from "@/lib/stock";
 
 const when = (iso?: string) => (iso ? format(new Date(iso), "dd/MM HH:mm") : "—");
 
@@ -43,6 +46,12 @@ export default function EstoquePage() {
     enabled,
   });
 
+  const { data: serverRequests = [] } = useQuery({
+    queryKey: ["stock-requests", "mine", ...keyBase],
+    queryFn: () => stockService.getRequests(activeUnidadeId, { technicianId: uid, limit: 100 }),
+    enabled,
+  });
+
   // Ferramentas ainda em posse, mesmo as retiradas há muito tempo (fora das últimas 200 movimentações).
   const { data: openLoans = [] } = useQuery({
     queryKey: ["stock-movements", "loans", ...keyBase], queryFn: () => stockService.getOpenLoans(activeUnidadeId, uid), enabled,
@@ -55,10 +64,9 @@ export default function EstoquePage() {
   const { movements, queuedIds } = useMemo(() => {
     void tick;
     const returns = pendingStockReturns();
-    const pending = pendingStockWithdrawals();
-    const ids = new Set(pending.map(p => p.id));
+    const ids = new Set<string>();
     const out: StockMovement[] = [];
-    for (const m of [...pending, ...serverMovements, ...openLoans]) {
+    for (const m of [...serverMovements, ...openLoans]) {
       if (out.some(o => o.id === m.id)) continue;
       const back = returns.get(m.id);
       out.push(back && !m.closedAt ? { ...m, closedAt: back.closedAt, closedAs: "devolvida", closedNote: back.note } : m);
@@ -67,17 +75,27 @@ export default function EstoquePage() {
     return { movements: out, queuedIds: ids };
   }, [serverMovements, openLoans, tick]);
 
+  const { requests, queuedRequestIds } = useMemo(() => {
+    void tick;
+    const pending = pendingStockRequests();
+    const ids = new Set(pending.map(r => r.id));
+    const merged: StockRequest[] = [...pending];
+    for (const r of serverRequests) if (!ids.has(r.id)) merged.push(r);
+    return { requests: sortRequests(merged).slice(0, 20), queuedRequestIds: ids };
+  }, [serverRequests, tick]);
+
   const holding = useMemo(
     () => movements.filter(m => m.kind === "saida" && !m.closedAt && itemById.get(m.itemId)?.kind === "ferramenta"),
     [movements, itemById],
   );
-  const recent = useMemo(() => movements.filter(m => m.kind === "saida").slice(0, 15), [movements]);
+  const received = useMemo(() => movements.filter(m => m.kind === "saida").slice(0, 10), [movements]);
 
   const [itemId, setItemId] = useState("");
   const [qty, setQty] = useState("1");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [returningId, setReturningId] = useState<string | null>(null);
+  const [cancelingId, setCancelingId] = useState<string | null>(null);
 
   const item = itemById.get(itemId);
   const quantity = parseQuantity(qty);
@@ -86,9 +104,10 @@ export default function EstoquePage() {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["stock-items"] });
     queryClient.invalidateQueries({ queryKey: ["stock-movements"] });
+    queryClient.invalidateQueries({ queryKey: ["stock-requests"] });
   };
 
-  const withdraw = async () => {
+  const request = async () => {
     if (!item || !appUser) return;
     if (quantity === undefined) {
       toast({ variant: "destructive", title: "Quantidade inválida", description: "Informe um número maior que zero." });
@@ -96,22 +115,36 @@ export default function EstoquePage() {
     }
     setSaving(true);
     try {
-      const r = await saveStockWithdrawal(
-        { itemId: item.id, quantity, technicianId: appUser.uid, technicianName: appUser.name, note: note.trim() || undefined, createdByName: appUser.name },
+      const r = await saveStockRequest(
+        { itemId: item.id, quantity, technicianId: appUser.uid, technicianName: appUser.name, note: note.trim() || undefined },
         activeUnidadeId,
       );
       toast(r.queued
-        ? { title: "Retirada guardada no aparelho", description: "Sem internet: ela será enviada sozinha quando a conexão voltar." }
-        : { title: "Retirada registrada", description: `${qtyWithUnit(quantity, item.unit)} de ${item.name}.` });
+        ? { title: "Pedido guardado no aparelho", description: "Sem internet: ele será enviado sozinho quando a conexão voltar." }
+        : { title: "Pedido enviado", description: `${qtyWithUnit(quantity, item.unit)} de ${item.name}. O administrador vai entregar.` });
       setQty("1");
       setNote("");
       setItemId("");
       if (!r.queued) refresh();
     } catch (e: any) {
-      console.error("Error saving stock withdrawal:", e);
-      toast({ variant: "destructive", title: "Não foi possível registrar", description: stockErrorMessage(e) ?? e?.message });
+      console.error("Error saving stock request:", e);
+      toast({ variant: "destructive", title: "Não foi possível enviar o pedido", description: stockErrorMessage(e) ?? e?.message });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const cancelRequest = async (id: string) => {
+    setCancelingId(id);
+    try {
+      await cancelStockRequest(id);
+      toast({ title: "Pedido cancelado" });
+      refresh();
+    } catch (e: any) {
+      console.error("Error canceling stock request:", e);
+      toast({ variant: "destructive", title: "Não foi possível cancelar", description: stockErrorMessage(e) ?? e?.message });
+    } finally {
+      setCancelingId(null);
     }
   };
 
@@ -137,7 +170,7 @@ export default function EstoquePage() {
     <div className="mx-auto flex max-w-xl flex-col gap-4">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold"><Wrench className="h-6 w-6" /> Ferramentas e insumos <HelpTip topic="estoque-tecnico" /> <NewBadge until="2027-01-15" className="ml-1" /></h1>
-        <p className="text-sm text-muted-foreground">Registre o que retirou do estoque e devolva as ferramentas. Funciona sem internet.</p>
+        <p className="text-sm text-muted-foreground">Peça o material de que precisa e devolva as ferramentas. O administrador entrega. Funciona sem internet.</p>
       </div>
 
       {itemsError && (
@@ -163,7 +196,7 @@ export default function EstoquePage() {
                   <div className="min-w-0">
                     <p className="truncate font-medium">{it ? it.name : "Item removido"}{it ? ` · ${qtyWithUnit(m.quantity, it.unit)}` : ""}</p>
                     <p className="text-xs text-muted-foreground">
-                      Retirada {when(m.movedAt)} ({heldLabel(wholeDays(m.movedAt, now))})
+                      Recebida {when(m.movedAt)} ({heldLabel(wholeDays(m.movedAt, now))})
                       {queuedIds.has(m.id) && <span className="ml-1 inline-flex items-center gap-1 text-amber-600"><CloudUpload className="h-3 w-3" /> aguardando envio</span>}
                     </p>
                   </div>
@@ -179,8 +212,8 @@ export default function EstoquePage() {
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base"><PackageMinus className="h-4 w-4" /> Retirar do estoque</CardTitle>
-          <CardDescription>A retirada fica registrada no seu nome.</CardDescription>
+          <CardTitle className="flex items-center gap-2 text-base"><PackagePlus className="h-4 w-4" /> Solicitar material</CardTitle>
+          <CardDescription>O pedido vai para o administrador, que entrega e dá baixa no estoque.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid gap-2">
@@ -196,7 +229,7 @@ export default function EstoquePage() {
             )}
             {item && (
               <p className="text-sm text-muted-foreground">
-                Estoque no sistema: <span className={stockLevel(item) === "ok" ? "font-medium text-foreground" : "font-medium text-amber-600"}>{qtyWithUnit(item.stockQty, item.unit)}</span>
+                Estoque no almoxarifado: <span className={stockLevel(item) === "ok" ? "font-medium text-foreground" : "font-medium text-amber-600"}>{qtyWithUnit(item.stockQty, item.unit)}</span>
                 {item.kind === "ferramenta" && " · devolva depois de usar"}
               </p>
             )}
@@ -210,7 +243,7 @@ export default function EstoquePage() {
                 {shortStock && (
                   <p className="flex items-start gap-1 text-sm text-amber-600">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    O sistema mostra só {formatQty(item.stockQty)} {item.unit}. A retirada é registrada mesmo assim e o administrador será avisado.
+                    O sistema mostra só {formatQty(item.stockQty)} {item.unit}. O pedido é enviado mesmo assim; o administrador vê o saldo na hora de entregar.
                   </p>
                 )}
               </div>
@@ -218,19 +251,52 @@ export default function EstoquePage() {
                 <Label>Observação (opcional)</Label>
                 <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="Ex.: para a OS 123456" />
               </div>
-              <Button className="h-12 text-base" disabled={saving || quantity === undefined} onClick={withdraw}>
-                {saving ? "Registrando..." : "Registrar retirada"}
+              <Button className="h-12 text-base" disabled={saving || quantity === undefined} onClick={request}>
+                {saving ? "Enviando..." : "Enviar pedido"}
               </Button>
             </>
           )}
         </CardContent>
       </Card>
 
-      {recent.length > 0 && (
+      {requests.length > 0 && (
         <Card>
-          <CardHeader className="pb-3"><CardTitle className="text-base">Minhas últimas retiradas</CardTitle></CardHeader>
+          <CardHeader className="pb-3"><CardTitle className="text-base">Meus pedidos</CardTitle></CardHeader>
           <CardContent className="grid gap-2">
-            {recent.map(m => {
+            {requests.map(r => {
+              const it = itemById.get(r.itemId);
+              return (
+                <div key={r.id} className="flex items-start justify-between gap-2 border-b pb-2 text-sm last:border-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="font-medium">{it ? it.name : "Item removido"} · {formatQty(r.quantity)} {it?.unit}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {when(r.requestedAt)}{r.note ? ` · ${r.note}` : ""}
+                      {r.status === "atendida" && r.deliveredQty !== undefined && r.deliveredQty !== r.quantity && ` · entregue ${formatQty(r.deliveredQty)} ${it?.unit ?? ""}`}
+                      {r.status === "recusada" && r.handledNote && ` · motivo: ${r.handledNote}`}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {queuedRequestIds.has(r.id)
+                      ? <Badge variant="outline" className="border-amber-500/50 text-amber-600">aguardando envio</Badge>
+                      : <Badge variant={r.status === "pendente" ? "outline" : r.status === "atendida" ? "secondary" : "destructive"}>{REQUEST_LABELS[r.status]}</Badge>}
+                    {r.status === "pendente" && (
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={cancelingId === r.id} onClick={() => cancelRequest(r.id)}>
+                        <X className="mr-1 h-3 w-3" /> Cancelar
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
+      {received.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3"><CardTitle className="text-base">Entregas que recebi</CardTitle></CardHeader>
+          <CardContent className="grid gap-2">
+            {received.map(m => {
               const it = itemById.get(m.itemId);
               return (
                 <div key={m.id} className="flex items-start justify-between gap-2 border-b pb-2 text-sm last:border-0 last:pb-0">

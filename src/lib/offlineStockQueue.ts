@@ -1,17 +1,16 @@
-import { stockService, type MovementInput } from "@/services/supabase/stockService";
+import { stockService, type RequestInput } from "@/services/supabase/stockService";
 import { isNetworkLikeError } from "@/lib/reportUploader";
 import { newClientId } from "@/lib/offlineVehicleQueue";
-import { stockErrorMessage, type StockMovement } from "@/lib/stock";
+import { stockErrorMessage, type StockRequest } from "@/lib/stock";
 
-// Fila de retiradas e devoluções de ferramentas/insumos feitas pelo celular sem internet. Cada item é pequeno (texto),
-// então fica no localStorage e sobrevive a fechar o app. Sobem na ordem em que foram lançados (a devolução só sobe
-// depois da retirada a que pertence). O id da movimentação é gerado no aparelho, então reenviar o mesmo item
-// (a resposta se perdeu) não duplica no banco.
+// Fila de solicitações de material e devoluções de ferramentas feitas pelo celular sem internet. Cada item é pequeno
+// (texto), então fica no localStorage e sobrevive a fechar o app. Sobem na ordem em que foram lançados. O id é gerado
+// no aparelho, então reenviar o mesmo item (a resposta se perdeu) não duplica no banco.
 
-type WithdrawInput = Omit<MovementInput, "id" | "kind" | "movedAt">;
+type RequestData = Omit<RequestInput, "id" | "requestedAt">;
 
 type QueueItem =
-    | { kind: "withdraw"; id: string; at: number; unidadeId: string | null; movedAt: string; data: WithdrawInput }
+    | { kind: "request"; id: string; at: number; unidadeId: string | null; requestedAt: string; data: RequestData }
     | { kind: "return"; id: string; at: number; closedAt: string; note?: string; byName?: string };
 
 const KEY = "smartos_pending_stock_v1";
@@ -23,7 +22,11 @@ function read(): QueueItem[] {
     try {
         const raw = localStorage.getItem(KEY);
         const list = raw ? JSON.parse(raw) : [];
-        return Array.isArray(list) ? list : [];
+        if (!Array.isArray(list)) return [];
+        // Versão anterior guardava a "retirada" direta: agora vira solicitação (o técnico não lança mais a saída).
+        return list.map((i: any) => (i?.kind === "withdraw"
+            ? { kind: "request", id: i.id, at: i.at, unidadeId: i.unidadeId ?? null, requestedAt: i.movedAt, data: { itemId: i.data?.itemId, quantity: i.data?.quantity, technicianId: i.data?.technicianId, technicianName: i.data?.technicianName, note: i.data?.note } }
+            : i));
     } catch { return []; }
 }
 
@@ -44,28 +47,20 @@ export function subscribeStockQueue(cb: Listener): () => void {
     return () => { listeners.delete(cb); window.removeEventListener("storage", onStorage); };
 }
 
-/** Retiradas lançadas neste aparelho que ainda não subiram, prontas para a tela (as mais recentes primeiro). */
-export function pendingStockWithdrawals(): StockMovement[] {
-    const returns = new Map<string, Extract<QueueItem, { kind: "return" }>>();
-    const list = read();
-    list.forEach(i => { if (i.kind === "return") returns.set(i.id, i); });
-    return list
-        .filter((i): i is Extract<QueueItem, { kind: "withdraw" }> => i.kind === "withdraw")
-        .map(i => {
-            const back = returns.get(i.id);
-            return {
-                id: i.id,
-                itemId: i.data.itemId,
-                kind: "saida" as const,
-                quantity: i.data.quantity,
-                technicianId: i.data.technicianId,
-                technicianName: i.data.technicianName,
-                note: i.data.note,
-                movedAt: i.movedAt,
-                createdByName: i.data.createdByName,
-                ...(back ? { closedAt: back.closedAt, closedAs: "devolvida" as const, closedNote: back.note } : {}),
-            };
-        })
+/** Solicitações feitas neste aparelho que ainda não subiram, prontas para a tela (as mais recentes primeiro). */
+export function pendingStockRequests(): StockRequest[] {
+    return read()
+        .filter((i): i is Extract<QueueItem, { kind: "request" }> => i.kind === "request")
+        .map(i => ({
+            id: i.id,
+            itemId: i.data.itemId,
+            quantity: i.data.quantity,
+            technicianId: i.data.technicianId,
+            technicianName: i.data.technicianName,
+            note: i.data.note,
+            requestedAt: i.requestedAt,
+            status: "pendente" as const,
+        }))
         .reverse();
 }
 
@@ -92,14 +87,27 @@ async function tryOrQueue(item: QueueItem, send: () => Promise<void>): Promise<S
     }
 }
 
-/** Registra a retirada em nome de quem está logado (o banco só aceita a própria saída para técnico). */
-export function saveStockWithdrawal(data: WithdrawInput, unidadeId: string | null): Promise<SaveStockResult> {
+/** Registra o pedido em nome de quem está logado (o banco só aceita o próprio pedido para técnico). */
+export function saveStockRequest(data: RequestData, unidadeId: string | null): Promise<SaveStockResult> {
     const id = newClientId();
-    const movedAt = new Date().toISOString();
+    const requestedAt = new Date().toISOString();
     return tryOrQueue(
-        { kind: "withdraw", id, at: Date.now(), unidadeId, movedAt, data },
-        async () => { await stockService.createMovement({ ...data, id, kind: "saida", movedAt }, unidadeId); }
+        { kind: "request", id, at: Date.now(), unidadeId, requestedAt, data },
+        async () => { await stockService.createRequest({ ...data, id, requestedAt }, unidadeId); }
     );
+}
+
+/**
+ * Cancela um pedido ainda pendente. Se ele nunca saiu do aparelho, basta tirá-lo da fila (nada foi ao servidor);
+ * se já subiu, precisa de conexão para cancelar no servidor.
+ */
+export async function cancelStockRequest(id: string): Promise<void> {
+    const list = read();
+    if (list.some(i => i.kind === "request" && i.id === id)) {
+        write(list.filter(i => !(i.kind === "request" && i.id === id)));
+        return;
+    }
+    await stockService.cancelRequest(id);
 }
 
 export function saveStockReturn(movementId: string, opts?: { note?: string; byName?: string }): Promise<SaveStockResult> {
@@ -114,7 +122,7 @@ export function saveStockReturn(movementId: string, opts?: { note?: string; byNa
 export type FlushStockResult = { sent: number; remaining: number; rejected: number; reasons?: string[] };
 
 async function sendItem(item: QueueItem): Promise<void> {
-    if (item.kind === "withdraw") await stockService.createMovement({ ...item.data, id: item.id, kind: "saida", movedAt: item.movedAt }, item.unidadeId);
+    if (item.kind === "request") await stockService.createRequest({ ...item.data, id: item.id, requestedAt: item.requestedAt }, item.unidadeId);
     else await stockService.closeMovement(item.id, "devolvida", { closedAt: item.closedAt, note: item.note, byName: item.byName });
 }
 

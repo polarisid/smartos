@@ -77,7 +77,7 @@ export function buildSyncOverview(input: {
     if (reports.length) parts.push(plural(reports.length, "relatório", "relatórios"));
     if (input.trackingCount) parts.push(plural(input.trackingCount, "rastreio", "rastreios"));
     if (input.vehicleCount) parts.push(plural(input.vehicleCount, "registro de veículo", "registros de veículo"));
-    if (stockCount) parts.push(plural(stockCount, "retirada de estoque", "retiradas de estoque"));
+    if (stockCount) parts.push(plural(stockCount, "pedido de estoque", "pedidos de estoque"));
     const list = parts.join(", ");
 
     const headline =

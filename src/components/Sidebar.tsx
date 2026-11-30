@@ -118,12 +118,12 @@ export function Sidebar() {
 
   const SidebarContent = ({ withBell = false }: { withBell?: boolean }) => (
     <div className="flex flex-col h-full bg-sidebar text-sidebar-foreground border-r border-sidebar-border w-64 p-4 md:p-6">
-      <div className="mb-8 flex items-center justify-between gap-2">
+      <div className="mb-8 flex shrink-0 items-center justify-between gap-2">
         <Logo size={32} withWordmark wordmarkClassName="text-xl text-sidebar-foreground" />
         {withBell && <NotificationBell />}
       </div>
 
-      <nav className="flex-1 space-y-5">
+      <nav className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pr-1">
         {groups.map((group) => (
           <div key={group.label} className="space-y-1">
             <p className="px-4 pb-1 text-[10px] font-bold uppercase tracking-widest text-sidebar-foreground/40">{group.label}</p>
@@ -167,7 +167,7 @@ export function Sidebar() {
         ))}
       </nav>
 
-      <div className="mt-auto space-y-2 pt-6 border-t border-sidebar-border">
+      <div className="mt-auto shrink-0 space-y-2 pt-4 border-t border-sidebar-border">
         {installPromptEvent && (
             <Button onClick={handleInstallClick} variant="ghost" className="w-full justify-start rounded-xl font-semibold text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground">
                 <Download className="mr-3 h-4 w-4" />

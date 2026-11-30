@@ -42,12 +42,12 @@ test("totais, títulos e ordem: relatório mais antigo primeiro; memória da aba
     assert.equal(o.headline, "Aguardando envio · 2 relatórios, 4 rastreios, 1 registro de veículo");
 });
 
-test("retiradas de estoque guardadas entram no total e na frase (e são opcionais)", () => {
+test("pedidos de estoque guardados entram no total e na frase (e são opcionais)", () => {
     const o = lib.buildSyncOverview({ ...base, stockCount: 2 });
     assert.equal(o.totalPending, 2);
     assert.equal(o.stockCount, 2);
     assert.equal(o.state, "pending");
-    assert.equal(o.headline, "Aguardando envio · 2 retiradas de estoque");
-    assert.equal(lib.buildSyncOverview({ ...base, stockCount: 1, vehicleCount: 1 }).headline, "Aguardando envio · 1 registro de veículo, 1 retirada de estoque");
+    assert.equal(o.headline, "Aguardando envio · 2 pedidos de estoque");
+    assert.equal(lib.buildSyncOverview({ ...base, stockCount: 1, vehicleCount: 1 }).headline, "Aguardando envio · 1 registro de veículo, 1 pedido de estoque");
     assert.equal(lib.buildSyncOverview(base).stockCount, 0);
 });

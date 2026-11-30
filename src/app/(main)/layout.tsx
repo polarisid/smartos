@@ -218,21 +218,21 @@ function VehicleQueueNotice() {
   );
 }
 
-// Retiradas e devoluções de ferramentas/insumos feitas sem internet: sobem sozinhas quando a conexão volta, de qualquer tela.
+// Pedidos e devoluções de ferramentas/insumos feitos sem internet: sobem sozinhas quando a conexão volta, de qualquer tela.
 function StockQueueNotice() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const pending = useStockQueue((r) => {
     queryClient.invalidateQueries({ queryKey: ["stock-items"] });
     queryClient.invalidateQueries({ queryKey: ["stock-movements"] });
-    if (r.sent > 0) toast({ title: "Estoque: registros enviados", description: `${r.sent} retirada(s)/devolução(ões) que estavam guardadas no aparelho foram salvas.` });
+    if (r.sent > 0) toast({ title: "Estoque: registros enviados", description: `${r.sent} pedido(s)/devolução(ões) que estavam guardadas no aparelho foram salvas.` });
     if (r.rejected > 0) toast({ variant: "destructive", title: "Registros de estoque não enviados", description: `${r.rejected} registro(s) foram recusados pelo servidor${r.reasons?.length ? `: ${r.reasons.join(" ")}` : ""}. Confira em "Ferramentas e insumos" e lance de novo.` });
   });
   if (pending === 0) return null;
   return (
     <div className="border-b border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 text-sm px-4 py-2 flex items-center gap-2">
       <CloudUpload className="h-4 w-4 shrink-0" />
-      <span className="flex-1">{pending} retirada(s)/devolução(ões) de estoque guardada(s) no aparelho — serão enviadas sozinhas quando houver internet.</span>
+      <span className="flex-1">{pending} pedido(s)/devolução(ões) de estoque guardada(s) no aparelho — serão enviadas sozinhas quando houver internet.</span>
       <Button variant="ghost" size="sm" className="h-7 shrink-0 hover:bg-black/5 dark:hover:bg-white/10" onClick={() => { void flushStockQueue(); }}>
         Enviar agora
       </Button>
