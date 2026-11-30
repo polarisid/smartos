@@ -102,7 +102,8 @@ export default function DriversPage() {
       setIsFormDialogOpen(false);
     } catch (error) {
       console.error("Error saving driver:", error);
-      toast({ variant: "destructive", title: "Erro ao Salvar" });
+      const detail = (error as { message?: string } | null)?.message;
+      toast({ variant: "destructive", title: "Erro ao Salvar", ...(detail ? { description: detail } : {}) });
     } finally {
       setIsSubmitting(false);
     }
