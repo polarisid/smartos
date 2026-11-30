@@ -26,6 +26,7 @@ import {
   type ConsumptionState, type MovementKind, type StockItem, type StockKind, type StockLevel, type StockMovement,
 } from "@/lib/stock";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
+import { routeService } from "@/services/supabase/routeService";
 import { stockService } from "@/services/supabase/stockService";
 
 const ALL = "all";
@@ -192,7 +193,14 @@ export default function AdminEstoquePage() {
     queryFn: () => serviceOrderService.getAll(activeUnidadeId, since!),
     enabled: enabled && !!since,
   });
-  const consumption = useMemo(() => consumptionReport(items, movements, orders), [items, movements, orders]);
+  // Insumos que dão baixa por peça lançada na rota precisam das rotas dos técnicos.
+  const usesRoutes = items.some(i => i.kind === "insumo" && !!i.usePartCode);
+  const { data: routes = [], isLoading: loadingRoutes } = useQuery({
+    queryKey: ["stock-consumption-routes", ...keyBase],
+    queryFn: () => routeService.getAll(activeUnidadeId),
+    enabled: enabled && !!since && usesRoutes,
+  });
+  const consumption = useMemo(() => consumptionReport(items, movements, orders, routes), [items, movements, orders, routes]);
   const consumptionAlerts = consumption.filter(r => r.state === "trocar" || r.state === "atencao").length;
 
   // ---- Histórico ----
@@ -382,19 +390,19 @@ export default function AdminEstoquePage() {
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Consumo por técnico</CardTitle>
               <CardDescription>
-                Para insumos com regra de consumo (cadastro do item): reparos que o técnico fez desde a última entrega, comparados com o que a entrega deveria render.
+                Para insumos com regra de consumo (cadastro do item): reparos feitos, ou peças lançadas na rota do técnico, desde a última entrega, comparados com o que a entrega deveria render.
               </CardDescription>
             </CardHeader>
             <CardContent>
               {!items.some(i => i.kind === "insumo" && usageRuleLabel(i)) ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">Nenhum insumo com regra de consumo. Edite o item (ex.: fita de open cell) e informe o equipamento, os códigos de reparo e quantos reparos cada unidade rende.</p>
+                <p className="py-6 text-center text-sm text-muted-foreground">Nenhum insumo com regra de consumo. Edite o item (ex.: fita de open cell) e informe como contar o consumo (reparos feitos ou código de peça na rota) e quantos usos cada unidade rende.</p>
               ) : consumption.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">Ainda não há entregas dos insumos com regra de consumo.</p>
-              ) : loadingOrders ? <p className="text-sm text-muted-foreground">Contando os reparos...</p> : (
+              ) : loadingOrders || (usesRoutes && loadingRoutes) ? <p className="text-sm text-muted-foreground">Contando os reparos e as peças das rotas...</p> : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Técnico</TableHead><TableHead>Insumo</TableHead><TableHead>Última entrega</TableHead><TableHead className="text-right">Reparos desde a entrega</TableHead><TableHead className="text-right">Restam</TableHead><TableHead>Situação</TableHead><TableHead className="text-right">Ação</TableHead>
+                      <TableHead>Técnico</TableHead><TableHead>Insumo</TableHead><TableHead>Última entrega</TableHead><TableHead className="text-right">Usos desde a entrega</TableHead><TableHead className="text-right">Restam</TableHead><TableHead>Situação</TableHead><TableHead className="text-right">Ação</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>

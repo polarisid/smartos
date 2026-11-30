@@ -9,12 +9,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  STOCK_KINDS, STOCK_UNITS, formatQty, parseQuantity, parseRepairCodes, parseSignedQuantity, qtyWithUnit,
+  STOCK_KINDS, STOCK_UNITS, formatQty, normalizePartCode, parseQuantity, parseRepairCodes, parseSignedQuantity, qtyWithUnit,
   type ClosedAs, type StockEquipment, type StockItem, type StockKind,
 } from "@/lib/stock";
 import type { StockItemInput } from "@/services/supabase/stockService";
 
 const ANY = "any";
+const BY_REPAIR = "reparo";
+const BY_PART = "peca";
 const toDec = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",", ".")));
 
 // ── Cadastro do item ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -38,6 +40,8 @@ export function StockItemDialog({ open, item, saving, onClose, onSave }: {
   const [notes, setNotes] = useState("");
   const [equipment, setEquipment] = useState<string>(ANY);
   const [codes, setCodes] = useState("");
+  const [countBy, setCountBy] = useState<string>(BY_REPAIR);
+  const [partCode, setPartCode] = useState("");
   const [perUnit, setPerUnit] = useState("");
   const [error, setError] = useState("");
 
@@ -52,6 +56,8 @@ export function StockItemDialog({ open, item, saving, onClose, onSave }: {
     setNotes(item?.notes ?? "");
     setEquipment(item?.useEquipment ?? ANY);
     setCodes(item?.useRepairCodes.join(", ") ?? "");
+    setCountBy(item?.usePartCode ? BY_PART : BY_REPAIR);
+    setPartCode(item?.usePartCode ?? "");
     setPerUnit(item?.repairsPerUnit != null ? String(item.repairsPerUnit).replace(".", ",") : "");
     setError("");
   }, [open, item]);
@@ -68,6 +74,9 @@ export function StockItemDialog({ open, item, saving, onClose, onSave }: {
     }
     const per = perUnit.trim() === "" ? undefined : toDec(perUnit);
     if (kind === "insumo" && perUnit.trim() !== "" && (per === undefined || !Number.isFinite(per) || per <= 0)) return setError("Reparos por unidade deve ser maior que zero.");
+    const byPart = kind === "insumo" && countBy === BY_PART;
+    const part = normalizePartCode(partCode);
+    if (byPart && !part) return setError("Informe o código da peça que dá baixa.");
     setError("");
     onSave({
       input: {
@@ -77,9 +86,11 @@ export function StockItemDialog({ open, item, saving, onClose, onSave }: {
         minQty: min,
         isActive,
         notes: notes.trim() || undefined,
-        useEquipment: kind === "insumo" && equipment !== ANY ? (equipment as StockEquipment) : undefined,
-        useRepairCodes: kind === "insumo" ? parseRepairCodes(codes) : [],
+        useEquipment: kind === "insumo" && !byPart && equipment !== ANY ? (equipment as StockEquipment) : undefined,
+        useRepairCodes: kind === "insumo" && !byPart ? parseRepairCodes(codes) : [],
         repairsPerUnit: kind === "insumo" ? per : undefined,
+        // "" limpa um código antigo no banco; undefined não mexe na coluna.
+        usePartCode: byPart ? part : item?.usePartCode ? "" : undefined,
       },
       initialQty: initial,
     });
@@ -133,25 +144,45 @@ export function StockItemDialog({ open, item, saving, onClose, onSave }: {
                   Ex.: fita de open cell para reparos de TV com troca de LCD (código A10).
                 </p>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="grid gap-2">
-                  <Label>Equipamento</Label>
-                  <Select value={equipment} onValueChange={setEquipment}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ANY}>Qualquer</SelectItem>
-                      <SelectItem value="TV/AV">TV/AV</SelectItem>
-                      <SelectItem value="DA">DA (eletrodomésticos)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-2">
-                  <Label>Códigos de reparo</Label>
-                  <Input value={codes} onChange={e => setCodes(e.target.value)} placeholder="A10, A11 (vazio = qualquer)" />
-                </div>
-              </div>
               <div className="grid gap-2">
-                <Label>Reparos que cada {unit.trim() || "unidade"} rende</Label>
+                <Label>Como contar o consumo</Label>
+                <Select value={countBy} onValueChange={setCountBy}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={BY_REPAIR}>Por reparos feitos (equipamento e código de reparo)</SelectItem>
+                    <SelectItem value={BY_PART}>Por peça lançada na rota (código da peça)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {countBy === BY_PART ? (
+                <div className="grid gap-2">
+                  <Label>Código da peça</Label>
+                  <Input value={partCode} onChange={e => setPartCode(e.target.value)} placeholder="Código cadastrado como peça na rota" />
+                  <p className="text-xs text-muted-foreground">
+                    Ao lançar uma peça com este código numa OS da rota do técnico, o painel dá baixa deste insumo no consumo dele (a quantidade da peça conta).
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid gap-2">
+                    <Label>Equipamento</Label>
+                    <Select value={equipment} onValueChange={setEquipment}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={ANY}>Qualquer</SelectItem>
+                        <SelectItem value="TV/AV">TV/AV</SelectItem>
+                        <SelectItem value="DA">DA (eletrodomésticos)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>Códigos de reparo</Label>
+                    <Input value={codes} onChange={e => setCodes(e.target.value)} placeholder="A10, A11 (vazio = qualquer)" />
+                  </div>
+                </div>
+              )}
+              <div className="grid gap-2">
+                <Label>{countBy === BY_PART ? "Usos" : "Reparos"} que cada {unit.trim() || "unidade"} rende</Label>
                 <Input inputMode="decimal" value={perUnit} onChange={e => setPerUnit(e.target.value)} placeholder="Ex.: 40" />
               </div>
             </div>

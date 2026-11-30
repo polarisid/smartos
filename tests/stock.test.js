@@ -222,3 +222,21 @@ test("erros do banco viram mensagem amigável", () => {
     assert.match(lib.stockErrorMessage({ message: 'update or delete on table "stock_items" violates foreign key constraint "stock_movements_item_id_fkey" on table "stock_movements"' }), /histórico/);
     assert.equal(lib.stockErrorMessage(new Error("qualquer outra coisa")), undefined);
 });
+
+test("insumo com código de peça conta as peças lançadas nas rotas do técnico desde a entrega", () => {
+  const item = { id: "i1", name: "Fita", kind: "insumo", unit: "rolo", stockQty: 5, minQty: 0, isActive: true, useRepairCodes: [], usePartCode: "fita-oc", repairsPerUnit: 4 };
+  const delivery = { id: "m1", itemId: "i1", kind: "saida", quantity: 1, technicianId: "t1", technicianName: "Ana", movedAt: "2026-05-10T12:00:00.000Z" };
+  const stop = (...parts) => ({ parts });
+  const routes = [
+    { technicianId: "t1", plannedDate: "2026-05-11", stops: [stop({ code: "FITA-OC", quantity: 2 }), stop({ code: "OUTRA", quantity: 9 }), { isReallocated: true, parts: [{ code: "FITA-OC", quantity: 5 }] }] },
+    { technicianId: "t1", plannedDate: "2026-05-01", stops: [stop({ code: "FITA-OC", quantity: 7 })] }, // antes da entrega
+    { technicianId: "t1", plannedDate: "2026-05-12", isDraft: true, stops: [stop({ code: "FITA-OC", quantity: 7 })] },
+    { technicianId: "t2", plannedDate: "2026-05-11", stops: [stop({ code: "FITA-OC", quantity: 7 })] }, // outro técnico
+    { technicianId: "t1", departureDate: "2026-05-13", stops: [stop({ code: " fita-oc " })] }, // sem quantidade = 1
+  ];
+  const [row] = lib.consumptionReport([item], [delivery], [], routes);
+  assert.equal(row.repairs, 3);
+  assert.equal(row.capacity, 4);
+  assert.equal(row.state, "ok");
+  assert.match(lib.usageRuleLabel(item), /peça fita-oc na rota/);
+});

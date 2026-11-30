@@ -26,6 +26,8 @@ export type StockItem = {
     useRepairCodes: string[];
     /** Quantos reparos rende cada unidade entregue (ex.: 1 rolo de fita = 40 reparos). */
     repairsPerUnit?: number;
+    /** Código da peça que, lançada na rota do técnico, dá baixa do insumo (em vez de contar reparos por equipamento/código). */
+    usePartCode?: string;
     notes?: string;
 };
 
@@ -229,7 +231,44 @@ export type OrderLike = {
 };
 
 export const hasUsageRule = (item: StockItem) =>
-    item.kind === "insumo" && !!(item.useEquipment || item.useRepairCodes.length > 0 || item.repairsPerUnit);
+    item.kind === "insumo" && !!(item.usePartCode || item.useEquipment || item.useRepairCodes.length > 0 || item.repairsPerUnit);
+
+/** Rota como o consumo precisa enxergar (subconjunto de Route). */
+export type RouteLike = {
+    technicianId?: string | null;
+    isCanceled?: boolean;
+    isDraft?: boolean;
+    kind?: string;
+    departureDate?: Date | string | null;
+    plannedDate?: Date | string | null;
+    createdAt?: Date | string | null;
+    stops: Array<{ isReallocated?: boolean; parts?: Array<{ code: string; quantity?: number }> }>;
+};
+
+/** Data que vale para a rota: saída, senão a data planejada, senão a criação. */
+const routeDate = (r: RouteLike): number => {
+    const d = r.departureDate ?? r.plannedDate ?? r.createdAt;
+    const t = d ? new Date(d).getTime() : NaN;
+    return Number.isFinite(t) ? t : 0;
+};
+
+/** "a-10 " -> "A-10" (código de peça). */
+export const normalizePartCode = (c?: string | null) => (c || "").trim().toUpperCase();
+
+/** Quantas peças com este código o técnico recebeu em rotas (não rascunho, não cancelada) a partir de `since`. */
+export function partUses(partCode: string, technicianId: string, since: number, routes: RouteLike[]): number {
+    const code = normalizePartCode(partCode);
+    if (!code) return 0;
+    let total = 0;
+    for (const r of routes) {
+        if (r.technicianId !== technicianId || r.isCanceled || r.isDraft || r.kind === "delivery" || routeDate(r) < since) continue;
+        for (const s of r.stops || []) {
+            if (s.isReallocated) continue;
+            for (const p of s.parts || []) if (normalizePartCode(p.code) === code) total += Number(p.quantity) > 0 ? Number(p.quantity) : 1;
+        }
+    }
+    return Math.round(total * 1000) / 1000;
+}
 
 const normCode = (c?: string | null) => (c || "").trim().toUpperCase();
 
@@ -251,7 +290,7 @@ export type ConsumptionRow = {
     technicianName: string;
     lastDeliveryAt: string;
     deliveredQty: number;
-    /** Reparos que contam, feitos pelo técnico desde a última entrega. */
+    /** Reparos (ou peças lançadas na rota, se o insumo usa código de peça) que contam desde a última entrega. */
     repairs: number;
     /** Reparos que a entrega deveria render (quantidade x reparos por unidade). */
     capacity?: number;
@@ -302,14 +341,16 @@ function lastDeliveries(movements: StockMovement[], itemIds: Set<string>): Map<s
  * Para cada insumo com regra e cada técnico que recebeu: reparos feitos desde a ÚLTIMA entrega comparados com o que
  * aquela entrega deveria render. Mais urgentes primeiro.
  */
-export function consumptionReport(items: StockItem[], movements: StockMovement[], orders: OrderLike[]): ConsumptionRow[] {
+export function consumptionReport(items: StockItem[], movements: StockMovement[], orders: OrderLike[], routes: RouteLike[] = []): ConsumptionRow[] {
     const ruled = items.filter(hasUsageRule);
     const byId = new Map(ruled.map(i => [i.id, i]));
     const rows: ConsumptionRow[] = [];
     for (const m of lastDeliveries(movements, new Set(byId.keys())).values()) {
         const item = byId.get(m.itemId)!;
         const since = new Date(m.movedAt).getTime();
-        const repairs = orders.filter(o => o.technicianId === m.technicianId && new Date(o.date).getTime() >= since && matchesUsage(item, o)).length;
+        const repairs = item.usePartCode
+            ? partUses(item.usePartCode, m.technicianId!, since, routes)
+            : orders.filter(o => o.technicianId === m.technicianId && new Date(o.date).getTime() >= since && matchesUsage(item, o)).length;
         const capacity = item.repairsPerUnit ? Math.round(m.quantity * item.repairsPerUnit * 100) / 100 : undefined;
         rows.push({
             itemId: item.id,
@@ -333,11 +374,12 @@ export function consumptionReport(items: StockItem[], movements: StockMovement[]
 }
 
 /** Resumo do uso da regra, para o cadastro: "TV/AV · códigos A10, A11 · 40 reparos por unidade". */
-export function usageRuleLabel(item: Pick<StockItem, "useEquipment" | "useRepairCodes" | "repairsPerUnit">): string {
+export function usageRuleLabel(item: Pick<StockItem, "useEquipment" | "useRepairCodes" | "repairsPerUnit"> & { usePartCode?: string }): string {
     const parts: string[] = [];
-    if (item.useEquipment) parts.push(item.useEquipment);
-    if (item.useRepairCodes.length) parts.push(`${item.useRepairCodes.length === 1 ? "código" : "códigos"} ${item.useRepairCodes.join(", ")}`);
-    if (item.repairsPerUnit) parts.push(`${formatQty(item.repairsPerUnit)} reparos por unidade`);
+    if (item.usePartCode) parts.push(`peça ${item.usePartCode} na rota`);
+    if (!item.usePartCode && item.useEquipment) parts.push(item.useEquipment);
+    if (!item.usePartCode && item.useRepairCodes.length) parts.push(`${item.useRepairCodes.length === 1 ? "código" : "códigos"} ${item.useRepairCodes.join(", ")}`);
+    if (item.repairsPerUnit) parts.push(`${formatQty(item.repairsPerUnit)} ${item.usePartCode ? "usos" : "reparos"} por unidade`);
     return parts.join(" · ");
 }
 
@@ -408,7 +450,7 @@ export function heldSheet(held: HeldTool[]): SheetDef {
 export function consumptionSheet(rows: ConsumptionRow[]): SheetDef {
     return {
         name: "Consumo",
-        headers: ["Técnico", "Insumo", "Última entrega", "Quantidade entregue", "Reparos desde a entrega", "Previsto", "Restam", "Situação"],
+        headers: ["Técnico", "Insumo", "Última entrega", "Quantidade entregue", "Usos desde a entrega", "Previsto", "Restam", "Situação"],
         widths: [24, 28, 17, 12, 14, 10, 10, 24],
         rows: rows.map(r => ({
             values: [r.technicianName, r.itemName, dt(r.lastDeliveryAt), r.deliveredQty, r.repairs, r.capacity ?? "", r.remaining ?? "", CONSUMPTION_LABELS[r.state]],

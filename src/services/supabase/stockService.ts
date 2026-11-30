@@ -31,6 +31,7 @@ const itemFromDb = (r: any): StockItem => ({
   useEquipment: (r.use_equipment === "TV/AV" || r.use_equipment === "DA" ? r.use_equipment : undefined) as StockEquipment | undefined,
   useRepairCodes: Array.isArray(r.use_repair_codes) ? r.use_repair_codes : [],
   repairsPerUnit: r.repairs_per_unit != null ? num(r.repairs_per_unit) : undefined,
+  usePartCode: typeof r.use_part_code === "string" && r.use_part_code.trim() ? r.use_part_code.trim() : undefined,
   notes: r.notes ?? undefined,
 });
 
@@ -44,6 +45,8 @@ const itemToDb = (i: StockItemInput) => ({
   use_equipment: i.kind === "insumo" ? i.useEquipment ?? null : null,
   use_repair_codes: i.kind === "insumo" ? i.useRepairCodes : [],
   repairs_per_unit: i.kind === "insumo" ? i.repairsPerUnit ?? null : null,
+  // Só vai ao banco quando em uso (ou para limpar, com ""): assim o cadastro continua salvando antes da migration 42.
+  ...(i.kind !== "insumo" ? (i.usePartCode !== undefined ? { use_part_code: null } : {}) : i.usePartCode === undefined ? {} : { use_part_code: i.usePartCode.trim().toUpperCase() || null }),
   notes: i.notes?.trim() || null,
 });
 

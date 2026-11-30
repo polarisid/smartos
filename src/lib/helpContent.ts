@@ -166,6 +166,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
         tips: [
             "Regra de consumo (no cadastro do insumo): escolha o equipamento, os códigos de reparo (ex.: A10, troca de LCD) e quantos reparos cada unidade rende. Ex.: 1 rolo de fita de open cell = 40 reparos de TV com código A10.",
+            "Outra forma de dar baixa: em “Como contar o consumo” escolha “Por peça lançada na rota” e informe o código da peça. Toda vez que essa peça for lançada numa OS da rota do técnico, o consumo dele aumenta (a quantidade da peça conta). Precisa da migration 42 no banco.",
             "A retirada é sempre registrada, mesmo acima do saldo: o estoque fica negativo e aparece em vermelho.",
             "Item que já teve movimentação não pode ser apagado: desative-o. Lançamento errado pode ser apagado e o estoque volta ao que era.",
             "O técnico também pode retirar e devolver pelo celular, com ou sem internet. Motorista não tem acesso.",
