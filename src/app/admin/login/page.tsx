@@ -40,7 +40,7 @@ export default function AdminLoginPage() {
       toast({ title: "Login bem-sucedido!" });
       const profile = user ? await userService.getById(user.id) : null;
       const isTechnician = profile?.role === 'technician' || profile?.role === 'counter_technician';
-      router.push(isTechnician ? "/" : "/admin/dashboard");
+      router.push(profile?.role === 'driver' ? "/motorista" : isTechnician ? "/" : "/admin/dashboard");
     } catch (err: any) {
       let errorMessage = "Ocorreu um erro desconhecido.";
       if (err.message === "Invalid login credentials") {

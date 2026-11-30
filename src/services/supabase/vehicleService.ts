@@ -48,6 +48,10 @@ const logFromDb = (row: any): VehicleKmLog => ({
   odometerEnd: row.odometer_end ?? undefined,
   notes: row.notes ?? undefined,
   createdByName: row.created_by_name ?? undefined,
+  createdBy: row.created_by ?? undefined,
+  takenAt: row.taken_at ?? undefined,
+  returnedAt: row.returned_at ?? undefined,
+  returnNotes: row.return_notes ?? undefined,
 });
 
 const fuelLogFromDb = (row: any): VehicleFuelLog => ({
@@ -106,7 +110,7 @@ export const vehicleService = {
   },
 
   /** Registros de km, do mais recente para o mais antigo. */
-  async getKmLogs(unidadeId?: string | null, opts?: { vehicleId?: string; limit?: number }): Promise<VehicleKmLog[]> {
+  async getKmLogs(unidadeId?: string | null, opts?: { vehicleId?: string; limit?: number; createdBy?: string; onlyOpen?: boolean }): Promise<VehicleKmLog[]> {
     let query = supabase
       .from('vehicle_km_logs')
       .select('*')
@@ -115,6 +119,8 @@ export const vehicleService = {
       .limit(opts?.limit ?? 300);
     if (unidadeId) query = query.eq('unidade_id', unidadeId);
     if (opts?.vehicleId) query = query.eq('vehicle_id', opts.vehicleId);
+    if (opts?.createdBy) query = query.eq('created_by', opts.createdBy);
+    if (opts?.onlyOpen) query = query.is('odometer_end', null);
     const { data, error } = await query;
     if (error) throw error;
     return (data || []).map(logFromDb);
@@ -133,6 +139,8 @@ export const vehicleService = {
         odometer_end: data.odometerEnd ?? null,
         notes: data.notes || null,
         created_by_name: data.createdByName || null,
+        // Hora em que o motorista realmente pegou (pode ser anterior ao envio, se estava sem internet).
+        ...(data.takenAt ? { taken_at: data.takenAt } : {}),
         ...(unidadeId ? { unidade_id: unidadeId } : {}),
       } as any)
       .select('id')
@@ -144,9 +152,13 @@ export const vehicleService = {
     return row.id;
   },
 
-  /** Fecha um registro em aberto informando o hodômetro de chegada. */
-  async closeKmLog(id: string, odometerEnd: number): Promise<void> {
-    const { error } = await supabase.from('vehicle_km_logs').update({ odometer_end: odometerEnd }).eq('id', id);
+  /** Fecha um registro em aberto informando o hodômetro de chegada (e, na devolução do motorista, o horário e a observação). */
+  async closeKmLog(id: string, odometerEnd: number, opts?: { returnedAt?: string; returnNotes?: string }): Promise<void> {
+    const { error } = await supabase.from('vehicle_km_logs').update({
+      odometer_end: odometerEnd,
+      ...(opts?.returnedAt ? { returned_at: opts.returnedAt } : {}),
+      ...(opts?.returnNotes ? { return_notes: opts.returnNotes } : {}),
+    }).eq('id', id);
     if (error) throw error;
   },
 

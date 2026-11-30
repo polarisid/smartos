@@ -1,18 +1,23 @@
 import type { VehicleFuelLog, VehicleKmLog } from "@/lib/data";
 import { vehicleService } from "@/services/supabase/vehicleService";
+import { vehicleOccurrenceService } from "@/services/supabase/vehicleOccurrenceService";
 import { isNetworkLikeError } from "@/lib/reportUploader";
+import { driverErrorMessage, type VehicleOccurrence } from "@/lib/vehicleOccurrences";
 
-// Fila de km e abastecimentos lançados pelo celular sem internet. Cada item é pequeno (texto), então fica no
-// localStorage e sobrevive a fechar o app. Os itens sobem na ordem em que foram lançados. O id do registro é
-// gerado no aparelho, então reenviar o mesmo item (a resposta se perdeu) não duplica no banco.
+// Fila de km, abastecimentos e ocorrências lançados pelo celular sem internet. Cada item é pequeno (texto), então
+// fica no localStorage e sobrevive a fechar o app. Os itens sobem na ordem em que foram lançados (a ocorrência só
+// sobe depois da retirada a que pertence). O id do registro é gerado no aparelho, então reenviar o mesmo item
+// (a resposta se perdeu) não duplica no banco.
 
 type KmOpenInput = Omit<VehicleKmLog, "id">;
 type FuelInput = Omit<VehicleFuelLog, "id">;
+type OccurrenceQueueInput = Omit<VehicleOccurrence, "id" | "status" | "resolutionNote" | "resolvedAt" | "resolvedByName" | "createdBy">;
 
 type QueueItem =
     | { kind: "km_open"; id: string; at: number; unidadeId: string | null; data: KmOpenInput }
-    | { kind: "km_close"; id: string; at: number; odometerEnd: number }
-    | { kind: "fuel"; id: string; at: number; unidadeId: string | null; data: FuelInput };
+    | { kind: "km_close"; id: string; at: number; odometerEnd: number; returnedAt?: string; returnNotes?: string }
+    | { kind: "fuel"; id: string; at: number; unidadeId: string | null; data: FuelInput }
+    | { kind: "occurrence"; id: string; at: number; unidadeId: string | null; data: OccurrenceQueueInput };
 
 const KEY = "smartos_pending_vehicle_v1";
 type Listener = (count: number) => void;
@@ -74,6 +79,21 @@ export function pendingKmCloses(): Map<string, number> {
     return m;
 }
 
+/** Devoluções guardadas neste aparelho: id do registro -> horário e observação da devolução. */
+export function pendingKmReturns(): Map<string, { odometerEnd: number; returnedAt?: string; returnNotes?: string }> {
+    const m = new Map<string, { odometerEnd: number; returnedAt?: string; returnNotes?: string }>();
+    read().forEach(i => { if (i.kind === "km_close") m.set(i.id, { odometerEnd: i.odometerEnd, returnedAt: i.returnedAt, returnNotes: i.returnNotes }); });
+    return m;
+}
+
+/** Ocorrências registradas neste aparelho que ainda não subiram, prontas para a tela (as mais recentes primeiro). */
+export function pendingOccurrences(): VehicleOccurrence[] {
+    return read()
+        .filter((i): i is Extract<QueueItem, { kind: "occurrence" }> => i.kind === "occurrence")
+        .map(i => ({ ...i.data, id: i.id, status: "aberta" as const }))
+        .reverse();
+}
+
 export type SaveVehicleResult = { id: string; queued: boolean };
 
 /** Tenta gravar agora; sem internet (ou conexão falhando) guarda no aparelho e devolve queued=true. */
@@ -98,10 +118,18 @@ export function saveKmOpen(data: KmOpenInput, unidadeId: string | null): Promise
     );
 }
 
-export function saveKmClose(logId: string, odometerEnd: number): Promise<SaveVehicleResult> {
+export function saveKmClose(logId: string, odometerEnd: number, opts?: { returnedAt?: string; returnNotes?: string }): Promise<SaveVehicleResult> {
     return tryOrQueue(
-        { kind: "km_close", id: logId, at: Date.now(), odometerEnd },
-        () => vehicleService.closeKmLog(logId, odometerEnd)
+        { kind: "km_close", id: logId, at: Date.now(), odometerEnd, ...(opts?.returnedAt ? { returnedAt: opts.returnedAt } : {}), ...(opts?.returnNotes ? { returnNotes: opts.returnNotes } : {}) },
+        () => vehicleService.closeKmLog(logId, odometerEnd, opts)
+    );
+}
+
+export function saveOccurrence(data: OccurrenceQueueInput, unidadeId: string | null): Promise<SaveVehicleResult> {
+    const id = newClientId();
+    return tryOrQueue(
+        { kind: "occurrence", id, at: Date.now(), unidadeId, data },
+        async () => { await vehicleOccurrenceService.create({ ...data, id }, unidadeId); }
     );
 }
 
@@ -113,11 +141,13 @@ export function saveFuel(data: FuelInput, unidadeId: string | null): Promise<Sav
     );
 }
 
-export type FlushVehicleResult = { sent: number; remaining: number; rejected: number };
+/** `reasons`: por que o servidor recusou (só quando a regra é conhecida, ex.: veículo já estava com outro motorista). */
+export type FlushVehicleResult = { sent: number; remaining: number; rejected: number; reasons?: string[] };
 
 async function sendItem(item: QueueItem): Promise<void> {
     if (item.kind === "km_open") await vehicleService.createKmLog({ ...item.data, id: item.id }, item.unidadeId);
-    else if (item.kind === "km_close") await vehicleService.closeKmLog(item.id, item.odometerEnd);
+    else if (item.kind === "km_close") await vehicleService.closeKmLog(item.id, item.odometerEnd, { returnedAt: item.returnedAt, returnNotes: item.returnNotes });
+    else if (item.kind === "occurrence") await vehicleOccurrenceService.create({ ...item.data, id: item.id }, item.unidadeId);
     else await vehicleService.createFuelLog({ ...item.data, id: item.id }, item.unidadeId);
 }
 
@@ -132,6 +162,7 @@ export function flushVehicleQueue(): Promise<FlushVehicleResult> {
     flushing = (async () => {
         let sent = 0;
         let rejected = 0;
+        const reasons: string[] = [];
         if (!navigator.onLine) return { sent, remaining: read().length, rejected };
         for (const item of read()) {
             try {
@@ -141,11 +172,13 @@ export function flushVehicleQueue(): Promise<FlushVehicleResult> {
                 if (isNetworkLikeError(e)) break;
                 console.error("Item da fila de veículos recusado:", item.kind, e);
                 rejected++;
+                const reason = driverErrorMessage(e);
+                if (reason && !reasons.includes(reason)) reasons.push(reason);
             }
             // Sai da fila (enviado, ou recusado de vez). Relê porque novos itens podem ter entrado durante o envio.
             write(read().filter(p => !(p.kind === item.kind && p.id === item.id && p.at === item.at)));
         }
-        return { sent, remaining: read().length, rejected };
+        return { sent, remaining: read().length, rejected, ...(reasons.length ? { reasons } : {}) };
     })().finally(() => { flushing = null; });
     return flushing;
 }

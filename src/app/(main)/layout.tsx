@@ -251,8 +251,13 @@ function DraftOrderNotice() {
 }
 
 export default function MainLayout({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, appUser, loading } = useAuth();
   const router = useRouter();
+
+  // Motorista não usa as telas do técnico: tem a própria área.
+  useEffect(() => {
+    if (appUser?.role === 'driver') router.replace('/motorista');
+  }, [appUser?.role, router]);
 
   // Com internet, guarda as telas do técnico para abrirem sem sinal (o service worker as armazena ao serem pedidas).
   useEffect(() => {
@@ -279,7 +284,7 @@ export default function MainLayout({ children }: { children: React.ReactNode }) 
     }
   }, [user, loading, router]);
 
-  if (loading || !user) {
+  if (loading || !user || appUser?.role === 'driver') {
     return <AppLoadingScreen message="Verificando permissões..." />;
   }
 

@@ -5,7 +5,7 @@ export type AppUser = {
   uid: string;
   name: string;
   email: string;
-  role: 'admin' | 'technician' | 'counter_technician' | 'master';
+  role: 'admin' | 'technician' | 'counter_technician' | 'master' | 'driver';
   // Unidade de negócio do usuário - null só pra 'master' (enxerga todas).
   unidadeId: string | null;
 };
@@ -86,6 +86,14 @@ export type VehicleKmLog = {
   notes?: string;
   /** Nome de quem registrou (lançamento pelo celular ou painel). */
   createdByName?: string;
+  /** Quem pegou o veículo (id do usuário; preenchido pelo banco). */
+  createdBy?: string;
+  /** Momento exato da retirada (ISO). Vem do aparelho: vale a hora em que o motorista pegou, mesmo sem internet. */
+  takenAt?: string;
+  /** Momento da devolução (ISO). */
+  returnedAt?: string;
+  /** Observação feita na devolução. */
+  returnNotes?: string;
 };
 
 export type Technician = {

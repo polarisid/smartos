@@ -22,15 +22,44 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Rota com service role (ignora RLS): sem conferir quem chama, qualquer um criaria contas, até master.
+    const callerToken = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    if (!callerToken) {
+      return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+    }
+
     const supabaseAdmin = getSupabaseAdmin();
 
-    const { email, password, name, role, unidadeId } = await req.json();
+    const { data: callerData, error: callerError } = await supabaseAdmin.auth.getUser(callerToken);
+    if (callerError || !callerData.user) {
+      return NextResponse.json({ error: 'Sessão inválida.' }, { status: 401 });
+    }
+    const { data: callerProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('role, unidade_id')
+      .eq('id', callerData.user.id)
+      .single();
+    if (!callerProfile || (callerProfile.role !== 'admin' && callerProfile.role !== 'master')) {
+      return NextResponse.json({ error: 'Sem permissão para criar usuários.' }, { status: 403 });
+    }
+
+    const body = await req.json();
+    const { email, password, name, role } = body;
+    let unidadeId = body.unidadeId;
+
+    // Admin só cria gente na própria unidade e nunca um master; só o master escolhe a unidade e cria outro master.
+    if (callerProfile.role === 'admin') {
+      if (role === 'master') {
+        return NextResponse.json({ error: 'Só um master pode criar outro master.' }, { status: 403 });
+      }
+      unidadeId = callerProfile.unidade_id;
+    }
 
     if (!email || !password || !name || !role) {
       return NextResponse.json({ error: 'Todos os campos são obrigatórios.' }, { status: 400 });
     }
 
-    const validRoles = ['admin', 'technician', 'counter_technician', 'master'];
+    const validRoles = ['admin', 'technician', 'counter_technician', 'master', 'driver'];
     if (!validRoles.includes(role)) {
       return NextResponse.json({ error: 'Função inválida.' }, { status: 400 });
     }

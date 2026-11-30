@@ -201,9 +201,10 @@ export default function UsersPage() {
             // Via API com service role (não o signup público do client) - senão a
             // RLS multi-unidade bloqueia o insert em profiles, e a conta ficaria
             // sem unidade_id (sem acesso a nada até corrigir manualmente).
+            const { data: { session } } = await supabase.auth.getSession();
             const res = await fetch('/api/admin/create-user', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token || ''}` },
                 body: JSON.stringify({
                     email: formState.email,
                     password: formState.password,
@@ -229,6 +230,7 @@ export default function UsersPage() {
         admin: 'Admin',
         technician: 'Técnico',
         counter_technician: 'Técnico de Balcão',
+        driver: 'Motorista',
         master: 'Master'
     };
 
@@ -330,6 +332,7 @@ export default function UsersPage() {
                                     <SelectItem value="admin">Admin</SelectItem>
                                     <SelectItem value="technician">Técnico</SelectItem>
                                     <SelectItem value="counter_technician">Técnico de Balcão</SelectItem>
+                                    <SelectItem value="driver">Motorista (só pega/devolve veículo)</SelectItem>
                                     <SelectItem value="master">Master (vê todas as unidades)</SelectItem>
                                 </SelectContent>
                             </Select>
@@ -384,6 +387,7 @@ export default function UsersPage() {
                                     <SelectItem value="admin">Admin</SelectItem>
                                     <SelectItem value="technician">Técnico</SelectItem>
                                     <SelectItem value="counter_technician">Técnico de Balcão</SelectItem>
+                                    <SelectItem value="driver">Motorista (só pega/devolve veículo)</SelectItem>
                                     <SelectItem value="master">Master (vê todas as unidades)</SelectItem>
                                 </SelectContent>
                             </Select>
