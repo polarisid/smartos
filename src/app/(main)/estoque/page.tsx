@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { HelpTip } from "@/components/HelpTip";
+import { NewBadge } from "@/components/NewBadge";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { stockService } from "@/services/supabase/stockService";
@@ -134,7 +136,7 @@ export default function EstoquePage() {
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-4">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold"><Wrench className="h-6 w-6" /> Ferramentas e insumos</h1>
+        <h1 className="flex items-center gap-2 text-2xl font-bold"><Wrench className="h-6 w-6" /> Ferramentas e insumos <HelpTip topic="estoque-tecnico" /> <NewBadge until="2027-01-15" className="ml-1" /></h1>
         <p className="text-sm text-muted-foreground">Registre o que retirou do estoque e devolva as ferramentas. Funciona sem internet.</p>
       </div>
 

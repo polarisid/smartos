@@ -11,6 +11,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Logo } from "@/components/Logo";
 import { useAuth } from "@/context/AuthContext";
 import { NotificationBell } from "@/components/NotificationBell";
+import { NewBadge } from "@/components/NewBadge";
 import { cn } from "@/lib/utils";
 
 export function Sidebar() {
@@ -81,7 +82,7 @@ export function Sidebar() {
         { href: "/meus-relatorios", label: "Meus Relatórios", icon: FolderOpen },
         { href: "/scanner", label: "Scanner", icon: QrCode },
         { href: "/veiculo", label: "Veículo", icon: Car },
-        { href: "/estoque", label: "Ferramentas e insumos", icon: Package },
+        { href: "/estoque", label: "Ferramentas e insumos", icon: Package, newUntil: "2027-01-15" },
       ],
     },
     {
@@ -157,6 +158,7 @@ export function Sidebar() {
                     )}
                     <route.icon className={`w-5 h-5 ${isActive ? 'text-sidebar-primary' : ''}`} />
                     {route.label}
+                    {"newUntil" in route && route.newUntil && <NewBadge until={route.newUntil} />}
                   </Link>
                 </motion.div>
               );

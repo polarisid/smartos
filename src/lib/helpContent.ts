@@ -152,6 +152,26 @@ export const HELP_SECTIONS: HelpSection[] = [
         ],
     },
     {
+        id: "estoque",
+        title: "Ferramentas e insumos (estoque por técnico)",
+        audience: "admin",
+        where: "Menu → Ferramentas e Insumos",
+        summary: "Controla o que sai do estoque para cada técnico: ferramentas que precisam voltar e insumos que se gastam (fita de open cell, cola, pano...).",
+        steps: [
+            "Em “Novo item”, escolha o tipo: Ferramenta (devolvível, fica em posse do técnico até voltar) ou Insumo (só baixa o estoque). Informe a unidade de medida, o estoque inicial e o mínimo.",
+            "Use “Entregar” para registrar a saída em nome de um técnico, “Entrada” para repor o estoque e o botão de ajuste para corrigir o saldo depois de uma contagem.",
+            "Aba “Em posse”: mostra quem está com cada ferramenta e há quantos dias. Registre a devolução ou dê baixa se ela foi perdida ou quebrou (a baixa não devolve ao estoque).",
+            "Aba “Consumo”: para insumos com regra, conta os reparos que o técnico fez desde a última entrega e avisa quando a quantidade entregue já rendeu o previsto.",
+            "Aba “Histórico”: todas as movimentações, com filtro por item, técnico e período. “Exportar planilha” gera Estoque, Em posse, Consumo e Histórico.",
+        ],
+        tips: [
+            "Regra de consumo (no cadastro do insumo): escolha o equipamento, os códigos de reparo (ex.: A10, troca de LCD) e quantos reparos cada unidade rende. Ex.: 1 rolo de fita de open cell = 40 reparos de TV com código A10.",
+            "A retirada é sempre registrada, mesmo acima do saldo: o estoque fica negativo e aparece em vermelho.",
+            "Item que já teve movimentação não pode ser apagado: desative-o. Lançamento errado pode ser apagado e o estoque volta ao que era.",
+            "O técnico também pode retirar e devolver pelo celular, com ou sem internet. Motorista não tem acesso.",
+        ],
+    },
+    {
         id: "configuracoes",
         title: "Configurações que afetam o planejamento",
         audience: "admin",
@@ -204,6 +224,23 @@ export const HELP_SECTIONS: HelpSection[] = [
             "Toque em “Ativar” no convite, ou abra o sino e escolha “Receber avisos no aparelho”.",
             "Permita as notificações quando o navegador perguntar.",
             "No iPhone, o aviso com o app fechado só funciona com o app instalado na tela inicial.",
+        ],
+    },
+    {
+        id: "estoque-tecnico",
+        title: "Retirar ferramentas e insumos",
+        audience: "tech",
+        where: "Menu → Ferramentas e insumos",
+        summary: "Registre o que você retirou do estoque. A retirada fica no seu nome e funciona sem internet.",
+        steps: [
+            "Escolha o item, informe a quantidade e toque em “Registrar retirada”. A observação é opcional.",
+            "Ferramentas ficam em “Comigo agora” até você devolver: toque em “Devolver” quando terminar de usar.",
+            "Insumos (fita, cola, pano...) só baixam o estoque, não precisam ser devolvidos.",
+            "Sem internet, o registro fica guardado no aparelho (“aguardando envio”) e sobe sozinho quando o sinal voltar.",
+        ],
+        tips: [
+            "Se o sistema mostrar menos do que você precisa, a retirada é registrada mesmo assim e o administrador é avisado.",
+            "Ferramenta perdida ou danificada? Avise o administrador: só ele dá baixa.",
         ],
     },
     {

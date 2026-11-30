@@ -13,6 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StockCloseDialog, StockItemDialog, StockMoveDialog, type ItemFormResult, type MoveMode, type MoveResult } from "@/components/stock/StockDialogs";
+import { HelpTip } from "@/components/HelpTip";
+import { NewBadge } from "@/components/NewBadge";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { useTechnicians } from "@/hooks/queries";
@@ -27,6 +29,7 @@ import { serviceOrderService } from "@/services/supabase/serviceOrderService";
 import { stockService } from "@/services/supabase/stockService";
 
 const ALL = "all";
+const NEW_UNTIL = "2027-01-15";
 const when = (iso?: string) => (iso ? format(new Date(iso), "dd/MM/yyyy HH:mm") : "—");
 const LEVEL_BADGE: Record<StockLevel, string> = {
   negativo: "bg-red-600/15 text-red-700 hover:bg-red-600/15 dark:text-red-400",
@@ -232,7 +235,7 @@ export default function AdminEstoquePage() {
     <div className="flex flex-col gap-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold"><Package className="h-6 w-6" /> Ferramentas e Insumos</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-bold"><Package className="h-6 w-6" /> Ferramentas e Insumos <HelpTip topic="estoque" /> <NewBadge until={NEW_UNTIL} className="ml-1" /></h1>
           <p className="text-sm text-muted-foreground">Estoque, entregas aos técnicos, ferramentas em posse e consumo.</p>
         </div>
         <div className="flex gap-2">
