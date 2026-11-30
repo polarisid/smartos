@@ -194,7 +194,7 @@ DROP POLICY IF EXISTS "driver: km (delete)" ON public.vehicle_km_logs;
 CREATE POLICY "driver: km (delete)" ON public.vehicle_km_logs AS RESTRICTIVE FOR DELETE TO authenticated USING (NOT public.is_driver());
 
 -- Todas as outras tabelas do sistema ficam fechadas para o motorista (OS, rotas, relatórios, orçamentos, gastos...).
--- Fora da lista: o perfil (já só enxerga o próprio), as unidades, os veículos/posse e as ocorrências (acima) e as rotas (só leitura, abaixo).
+-- Fora da lista: o perfil (já só enxerga o próprio), as unidades, os veículos/posse e as ocorrências (acima) as rotas e o cadastro de motoristas (só leitura, abaixo).
 DO $$
 DECLARE
     t TEXT;
@@ -204,7 +204,7 @@ BEGIN
           FROM pg_class c
           JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
-           AND c.relname NOT IN ('profiles', 'unidades', 'vehicles', 'vehicle_km_logs', 'vehicle_occurrences', 'routes')
+           AND c.relname NOT IN ('profiles', 'unidades', 'vehicles', 'vehicle_km_logs', 'vehicle_occurrences', 'routes', 'drivers')
     LOOP
         EXECUTE format('DROP POLICY IF EXISTS "driver: sem acesso" ON public.%I', t);
         EXECUTE format('CREATE POLICY "driver: sem acesso" ON public.%I AS RESTRICTIVE FOR ALL TO authenticated USING (NOT public.is_driver()) WITH CHECK (NOT public.is_driver())', t);
@@ -225,3 +225,19 @@ DROP POLICY IF EXISTS "driver: rotas sem escrita (update)" ON public.routes;
 CREATE POLICY "driver: rotas sem escrita (update)" ON public.routes AS RESTRICTIVE FOR UPDATE TO authenticated USING (NOT public.is_driver()) WITH CHECK (NOT public.is_driver());
 DROP POLICY IF EXISTS "driver: rotas sem escrita (delete)" ON public.routes;
 CREATE POLICY "driver: rotas sem escrita (delete)" ON public.routes AS RESTRICTIVE FOR DELETE TO authenticated USING (NOT public.is_driver());
+
+-- Vínculo motorista (cadastro de Motoristas, usado nas rotas) <-> login. O admin escolhe o login na tela de Motoristas;
+-- assim as rotas "dele" valem pelo vínculo, não pelo nome. O motorista só enxerga o próprio cadastro e não edita nada.
+ALTER TABLE public.drivers ADD COLUMN IF NOT EXISTS user_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS drivers_user_id_uniq ON public.drivers (user_id) WHERE user_id IS NOT NULL;
+
+DROP POLICY IF EXISTS "driver: sem acesso" ON public.drivers;
+DROP POLICY IF EXISTS "driver: cadastro (select)" ON public.drivers;
+CREATE POLICY "driver: cadastro (select)" ON public.drivers AS RESTRICTIVE FOR SELECT TO authenticated
+    USING (NOT public.is_driver() OR user_id = auth.uid()::text);
+DROP POLICY IF EXISTS "driver: cadastro (insert)" ON public.drivers;
+CREATE POLICY "driver: cadastro (insert)" ON public.drivers AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (NOT public.is_driver());
+DROP POLICY IF EXISTS "driver: cadastro (update)" ON public.drivers;
+CREATE POLICY "driver: cadastro (update)" ON public.drivers AS RESTRICTIVE FOR UPDATE TO authenticated USING (NOT public.is_driver()) WITH CHECK (NOT public.is_driver());
+DROP POLICY IF EXISTS "driver: cadastro (delete)" ON public.drivers;
+CREATE POLICY "driver: cadastro (delete)" ON public.drivers AS RESTRICTIVE FOR DELETE TO authenticated USING (NOT public.is_driver());

@@ -20,6 +20,8 @@ export type Driver = {
   id: string;
   name: string;
   phone: string;
+  /** Login (id do usuário) deste motorista, escolhido na tela de Motoristas. Liga as rotas dele ao login. */
+  user_id?: string | null;
 };
 
 export type VehicleFuelType = 'gasolina' | 'etanol' | 'flex' | 'diesel' | 'gnv' | 'eletrico';

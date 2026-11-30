@@ -34,3 +34,18 @@ test("lista: sem rascunho/cancelada, mais recentes primeiro, separando as do mot
     assert.deepEqual(mine.map(r => r.id), ["minha-nova", "velha"]);
     assert.deepEqual(others.map(r => r.id), ["nova"]);
 });
+
+test("com vínculo, só valem as rotas dos motoristas ligados ao login (o nome é ignorado)", () => {
+    const routes = [
+        route("a", { driverId: "d1", driverName: "Outro Nome", plannedDate: new Date("2026-11-02") }),
+        route("b", { driverId: "d2", driverName: "Jose Gomes", plannedDate: new Date("2026-11-03") }),
+        route("c", { plannedDate: new Date("2026-11-04"), driverName: "Jose Gomes" }),
+    ];
+    const linked = lib.splitMyRoutes(routes, "José Gomes", ["d1"]);
+    assert.equal(linked.byLink, true);
+    assert.deepEqual(linked.mine.map(r => r.id), ["a"]);
+    assert.deepEqual(linked.others.map(r => r.id), ["c", "b"]);
+    const byName = lib.splitMyRoutes(routes, "José Gomes", []);
+    assert.equal(byName.byLink, false);
+    assert.deepEqual(byName.mine.map(r => r.id), ["c", "b"]);
+});

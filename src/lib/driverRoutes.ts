@@ -35,8 +35,17 @@ export function visibleRoutes<T extends RouteLike>(routes: T[]): T[] {
     return routes.filter(r => !r.isDraft && !r.isCanceled).sort((a, b) => dayOf(b) - dayOf(a));
 }
 
-/** Separa as rotas do motorista das demais, mantendo a ordem. */
-export function splitMyRoutes<T extends RouteLike & { driverName?: string }>(routes: T[], userName?: string): { mine: T[]; others: T[] } {
+/**
+ * Separa as rotas do motorista das demais, mantendo a ordem. Com vínculo (ids do cadastro de Motoristas ligados ao
+ * login), vale só o vínculo; sem vínculo, cai no casamento por nome.
+ */
+export function splitMyRoutes<T extends RouteLike & { driverName?: string; driverId?: string }>(
+    routes: T[],
+    userName?: string,
+    linkedDriverIds: string[] = [],
+): { mine: T[]; others: T[]; byLink: boolean } {
     const list = visibleRoutes(routes);
-    return { mine: list.filter(r => isMyRoute(r, userName)), others: list.filter(r => !isMyRoute(r, userName)) };
+    const byLink = linkedDriverIds.length > 0;
+    const isMine = (r: T) => (byLink ? !!r.driverId && linkedDriverIds.includes(r.driverId) : isMyRoute(r, userName));
+    return { mine: list.filter(isMine), others: list.filter(r => !isMine(r)), byLink };
 }

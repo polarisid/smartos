@@ -18,8 +18,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PlusCircle, Edit, Trash2, Truck } from "lucide-react";
-import { type Driver } from "@/lib/data";
+import { type AppUser, type Driver } from "@/lib/data";
+import { userService } from "@/services/supabase/userService";
 import { useToast } from "@/hooks/use-toast";
 import { driverService } from "@/services/supabase/driverService";
 import { useAuth } from "@/context/AuthContext";
@@ -34,7 +36,8 @@ export default function DriversPage() {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [formMode, setFormMode] = useState<'add' | 'edit'>('add');
 
-  const [formData, setFormData] = useState<FormData>({ name: '', phone: '' });
+  const [formData, setFormData] = useState<FormData>({ name: '', phone: '', user_id: null });
+  const [logins, setLogins] = useState<AppUser[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -48,6 +51,8 @@ export default function DriversPage() {
     try {
       const data = await driverService.getAll(activeUnidadeId);
       setDrivers(data);
+      // Logins com função Motorista, para vincular ao cadastro (só admin/master leem; falha aqui não impede a lista).
+      try { setLogins((await userService.getAll()).filter(u => u.role === 'driver')); } catch { setLogins([]); }
     } catch (error) {
       console.error("Error fetching drivers:", error);
       toast({ variant: "destructive", title: "Erro ao carregar dados", description: "Não foi possível buscar os motoristas." });
@@ -63,7 +68,7 @@ export default function DriversPage() {
   const handleOpenFormDialog = (mode: 'add' | 'edit', driver: Driver | null = null) => {
     setFormMode(mode);
     setSelectedDriver(driver);
-    setFormData(driver ? { name: driver.name, phone: driver.phone } : { name: '', phone: '' });
+    setFormData(driver ? { name: driver.name, phone: driver.phone, user_id: driver.user_id ?? null } : { name: '', phone: '', user_id: null });
     setIsFormDialogOpen(true);
   };
   
@@ -144,6 +149,7 @@ export default function DriversPage() {
                   <TableRow>
                     <TableHead>Nome</TableHead>
                     <TableHead>Telefone</TableHead>
+                    <TableHead>Login</TableHead>
                     <TableHead className="text-right w-[220px]">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -152,6 +158,7 @@ export default function DriversPage() {
                     <TableRow key={driver.id}>
                       <TableCell className="font-medium">{driver.name}</TableCell>
                       <TableCell>{driver.phone}</TableCell>
+                      <TableCell className="text-sm">{driver.user_id ? (logins.find(u => u.uid === driver.user_id)?.email ?? 'Vinculado') : <span className="text-muted-foreground">—</span>}</TableCell>
                       <TableCell className="text-right">
                         <Button variant="outline" size="sm" onClick={() => handleOpenFormDialog('edit', driver)}>
                           <Edit className="mr-2 h-4 w-4" /> Editar
@@ -193,6 +200,22 @@ export default function DriversPage() {
                 value={formData.phone}
                 onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))}
               />
+            </div>
+            <div className="space-y-2">
+              <Label>Login do motorista (opcional)</Label>
+              <Select value={formData.user_id ?? 'none'} onValueChange={(v) => setFormData(prev => ({ ...prev, user_id: v === 'none' ? null : v }))}>
+                <SelectTrigger><SelectValue placeholder="Sem login" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem login</SelectItem>
+                  {logins
+                    .filter(u => isMaster ? (!activeUnidadeId || u.unidadeId === activeUnidadeId) : true)
+                    .map(u => {
+                      const takenBy = drivers.find(d => d.user_id === u.uid && d.id !== selectedDriver?.id);
+                      return <SelectItem key={u.uid} value={u.uid} disabled={!!takenBy}>{u.name} ({u.email}){takenBy ? ` — já vinculado a ${takenBy.name}` : ''}</SelectItem>;
+                    })}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Com o login vinculado, as rotas deste motorista aparecem como &quot;suas&quot; no app dele. Crie o login em Usuários, com a função Motorista.</p>
             </div>
           </div>
           <DialogFooter>

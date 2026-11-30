@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { CalendarDays, ChevronDown, ChevronUp, Loader2, MapPin, Truck, User } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/context/AuthContext";
 import { useActiveRoutes } from "@/hooks/queries";
-import { isMyRoute, splitMyRoutes } from "@/lib/driverRoutes";
+import { splitMyRoutes } from "@/lib/driverRoutes";
+import { driverService } from "@/services/supabase/driverService";
 import type { Route } from "@/lib/data";
 
 const dayLabel = (r: Route) => {
@@ -60,9 +62,16 @@ function RouteCard({ route, mine }: { route: Route; mine: boolean }) {
 
 // Rotas da unidade, só para consulta. As do motorista (pelo nome cadastrado na rota) vêm primeiro.
 export function DriverRoutes() {
-  const { appUser } = useAuth();
+  const { appUser, activeUnidadeId } = useAuth();
   const { data: routes = [], isLoading, error } = useActiveRoutes();
-  const { mine, others } = useMemo(() => splitMyRoutes(routes, appUser?.name), [routes, appUser?.name]);
+  // O motorista só enxerga o próprio cadastro (RLS): se o admin vinculou o login a ele, as rotas valem pelo vínculo.
+  const { data: drivers = [] } = useQuery({
+    queryKey: ["drivers", activeUnidadeId, appUser?.uid, "mine"],
+    queryFn: () => driverService.getAll(activeUnidadeId),
+    enabled: !!appUser?.uid,
+  });
+  const linkedIds = useMemo(() => drivers.filter(d => d.user_id && d.user_id === appUser?.uid).map(d => d.id), [drivers, appUser?.uid]);
+  const { mine, others, byLink } = useMemo(() => splitMyRoutes(routes, appUser?.name, linkedIds), [routes, appUser?.name, linkedIds]);
 
   if (isLoading && routes.length === 0) {
     return <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Carregando...</div>;
@@ -77,7 +86,7 @@ export function DriverRoutes() {
         <p className="text-sm font-medium text-muted-foreground">Suas rotas ({mine.length})</p>
         {mine.length === 0 ? (
           <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-            Nenhuma rota em seu nome no momento. As rotas são ligadas a você pelo nome do motorista cadastrado nelas.
+            {byLink ? "Nenhuma rota em seu nome no momento." : "Nenhuma rota em seu nome no momento. Seu login ainda não foi vinculado a um motorista: as rotas são ligadas a você pelo nome."}
           </p>
         ) : mine.map(r => <RouteCard key={r.id} route={r} mine />)}
       </section>
@@ -85,7 +94,7 @@ export function DriverRoutes() {
         <p className="text-sm font-medium text-muted-foreground">Todas as rotas ({others.length})</p>
         {others.length === 0
           ? <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">Nenhuma outra rota ativa.</p>
-          : others.map(r => <RouteCard key={r.id} route={r} mine={isMyRoute(r, appUser?.name)} />)}
+          : others.map(r => <RouteCard key={r.id} route={r} mine={false} />)}
       </section>
     </div>
   );
