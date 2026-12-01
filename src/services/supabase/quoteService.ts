@@ -48,6 +48,18 @@ export type NewQuote = {
   payments?: QuotePayment[];
 };
 
+/** Orçamento de uma OS como o técnico enxerga: só situação, total e itens (sem CPF, pagamentos nem histórico). */
+export type OsQuote = {
+  id: string;
+  createdAt: Date;
+  clientName: string;
+  totalAmount: number;
+  status: QuoteStatus;
+  rejectReason?: string;
+  items: QuoteItem[];
+  discount: number;
+};
+
 const fromRow = (r: any): Quote => ({
   id: r.id,
   createdAt: new Date(r.created_at),
@@ -72,6 +84,24 @@ export const quoteService = {
     const { data, error } = await query;
     if (error) throw error;
     return (data || []).map(fromRow);
+  },
+
+  /** Orçamentos gerados no SmartOS para a OS (consulta liberada ao técnico; ver migration 47). */
+  async getForOs(osNumber: string): Promise<OsQuote[]> {
+    const os = osNumber.trim();
+    if (!os) return [];
+    const { data, error } = await supabase.rpc("os_quotes", { p_os_number: os });
+    if (error) throw error;
+    return ((data as any[]) || []).map(r => ({
+      id: r.id,
+      createdAt: new Date(r.created_at),
+      clientName: r.client_name,
+      totalAmount: Number(r.total_amount) || 0,
+      status: (r.status as QuoteStatus) || "pendente",
+      rejectReason: r.reject_reason ?? undefined,
+      items: Array.isArray(r.items) ? r.items : [],
+      discount: Number(r.discount) || 0,
+    }));
   },
 
   // unidadeId: obrigatório na prática pro master (o gatilho do banco só preenche a unidade de quem não é master).

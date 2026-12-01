@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { OsQuotesCard } from "@/components/OsQuotesCard";
 import { useToast } from "@/hooks/use-toast";
 import { useTechnicians, useActiveRoutes, useChecklists, useCodes, useProductPhotoConfig } from "@/hooks/queries";
 import {
@@ -749,6 +750,9 @@ function ReportsPageInner() {
               </>
             )}
           </div>
+
+          {/* Orçamento gerado no SmartOS para esta OS (só aparece quando existe). */}
+          <OsQuotesCard osNumber={serviceOrderNumber} />
 
           <div className={productSlots.length === 0 || isExchange ? "hidden" : "space-y-2"}>
             <Label className="text-sm font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
