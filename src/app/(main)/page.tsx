@@ -1039,8 +1039,8 @@ const { toast } = useToast();
     }
   }, [watchedServiceOrderNumber, activeRoutes, setValue, currentRouteStop, form]);
   
-  useEffect(() => {
-    const replacedPartText = [
+  // Códigos das peças já selecionadas (usadas da rota + de outra OS). Valem para o controle de peças: o técnico não os edita.
+  const selectedPartsText = useMemo(() => [
         ...(currentRouteStop?.parts || [])
             .filter((p: { code: string; quantity: number }) => partsStatus[p.code] === 'used')
             .map((p: { code: string; quantity: number }) => {
@@ -1049,12 +1049,13 @@ const { toast } = useToast();
             }),
         // Atendimento não finalizado não usa peça: as de outra OS só entram quando finalizado.
         ...(watchedIsFinalized !== false ? borrowedParts.map(formatBorrowedPart) : []),
-    ].join(', ');
-    
-    if (form.getValues("replacedPart") !== replacedPartText) {
-        setValue("replacedPart", replacedPartText);
+    ].join(', '), [partsStatus, partsUsedQuantity, borrowedParts, watchedIsFinalized, currentRouteStop]);
+
+  useEffect(() => {
+    if (form.getValues("replacedPart") !== selectedPartsText) {
+        setValue("replacedPart", selectedPartsText);
     }
-  }, [partsStatus, partsUsedQuantity, borrowedParts, watchedIsFinalized, currentRouteStop, setValue, form]);
+  }, [selectedPartsText, setValue, form]);
 
   // Atendimento não finalizado ⇒ nenhuma peça foi usada. Marca automaticamente todas
   // as peças da parada como "não usadas". Roda quando o técnico desmarca "Finalizado"
@@ -1141,7 +1142,9 @@ const { toast } = useToast();
     return [...baseTextParts, ...serviceSpecificParts, ...optionalParts].filter(Boolean).join('\n');
   }, [allFormValues, technicians, assistantName, symptomCodes, repairCodes, currentRouteStop]);
 
-  const onSubmit = async (data: FormValues) => {
+  const onSubmit = async (formData: FormValues) => {
+    // Com peças selecionadas, o texto salvo é sempre o delas (mesmo que o campo tenha ficado diferente por rascunho antigo ou aba duplicada).
+    const data: FormValues = selectedPartsText ? { ...formData, replacedPart: selectedPartsText } : formData;
     // Bloquear envio se há peças da rota não revisadas
     const currentParts = currentRouteStop?.parts || [];
     const unreviewed = currentParts.filter((p: { code: string }) => partsStatus[p.code] === null || partsStatus[p.code] === undefined);
@@ -1911,8 +1914,9 @@ const { toast } = useToast();
                                                     {showReplacedPart && (
                                                         <FormField control={form.control} name="replacedPart" render={({ field }) => (
                                                             <FormItem>
-                                                                <FormLabel>Peça Trocada (Opcional)</FormLabel>
-                                                                <FormControl><Input placeholder="Ex: Placa principal BN94-12345A" {...field} value={field.value || ''} /></FormControl>
+                                                                <FormLabel>Peça Trocada {selectedPartsText ? '' : '(Opcional)'}</FormLabel>
+                                                                <FormControl><Input placeholder="Ex: Placa principal BN94-12345A" {...field} value={selectedPartsText || field.value || ''} readOnly={!!selectedPartsText} className={selectedPartsText ? 'bg-muted font-mono' : undefined} /></FormControl>
+                                                                {selectedPartsText && <FormDescription className="text-xs">Códigos das peças que você marcou como usadas: não podem ser alterados aqui. Para usar uma peça de outra OS, use a opção de peça de outra OS; para corrigir uma marcação, volte ao passo das peças.</FormDescription>}
                                                                 <FormMessage />
                                                             </FormItem>
                                                         )}/>
