@@ -65,6 +65,84 @@ export async function GET(req: NextRequest) {
 
   try {
     const admin = getSupabaseAdmin();
+
+    // ?os=<número>[,<número>...] busca OS específicas (até 20), de qualquer data, estejam ou não numa rota.
+    // Resposta própria: lista de OS, cada uma com as rotas ativas em que aparece. Aceita ?unidade= como filtro.
+    const osParam = req.nextUrl.searchParams.get('os');
+    if (osParam !== null) {
+      const numbers = Array.from(new Set(osParam.split(',').map(s => s.trim()).filter(Boolean)));
+      if (numbers.length === 0) {
+        return NextResponse.json({ error: 'Informe o número da OS em ?os=' }, { status: 400, headers: CORS_HEADERS });
+      }
+      if (numbers.length > 20) {
+        return NextResponse.json({ error: 'Máximo de 20 OS por consulta.' }, { status: 400, headers: CORS_HEADERS });
+      }
+
+      const unidades = await fetchAll((from, to) => admin.from('unidades').select('id, nome').range(from, to));
+      const unidadeParam = (req.nextUrl.searchParams.get('asc') || req.nextUrl.searchParams.get('unidade'))?.trim().toLowerCase();
+      const unidadeFiltroId = unidadeParam
+        ? unidades.find((u: any) => u.id.toLowerCase() === unidadeParam || String(u.nome).toLowerCase() === unidadeParam)?.id
+        : undefined;
+      if (unidadeParam && !unidadeFiltroId) {
+        return NextResponse.json({ error: `Unidade "${unidadeParam}" não encontrada.` }, { status: 404, headers: CORS_HEADERS });
+      }
+      const unidadeNomeById = new Map<string, string>(unidades.map((u: any) => [u.id, u.nome]));
+
+      let orderQuery = admin.from('service_orders').select('*').in('service_order_number', numbers).order('date', { ascending: false }).limit(200);
+      if (unidadeFiltroId) orderQuery = orderQuery.eq('unidade_id', unidadeFiltroId);
+      const { data: orderRows, error: orderError } = await orderQuery;
+      if (orderError) throw orderError;
+
+      const techIds = Array.from(new Set((orderRows || []).map((r: any) => r.technician_id).filter(Boolean)));
+      const { data: techRows, error: techError } = techIds.length
+        ? await admin.from('technicians').select('id, name').in('id', techIds)
+        : { data: [] as any[], error: null };
+      if (techError) throw techError;
+      const techniciansMap = new Map<string, string>((techRows || []).map((t: any) => [t.id, t.name]));
+
+      // Rotas ativas que contêm cada número (stops é JSONB: contém {serviceOrder: n}).
+      const routesByNumber = new Map<string, any[]>();
+      await Promise.all(numbers.map(async n => {
+        let q = admin.from('routes').select('*').eq('is_active', true).filter('stops', 'cs', JSON.stringify([{ serviceOrder: n }]));
+        if (unidadeFiltroId) q = q.eq('unidade_id', unidadeFiltroId);
+        const { data, error } = await q;
+        if (error) throw error;
+        routesByNumber.set(n, data || []);
+      }));
+
+      const results = (orderRows || []).map((row: any) => {
+        const order = serviceOrderService.mapFromDb(row);
+        let status = 'Vai ser feita';
+        if (order.isFinalized) status = 'Finalizada';
+        else if (order.pendingReason && order.pendingReason.trim() !== '') status = 'Pendente';
+        const unidadeNome = unidadeNomeById.get(row.unidade_id);
+        return {
+          ...order,
+          date: (order.date instanceof Date ? order.date : new Date()).toISOString(),
+          technicianName: techniciansMap.get(order.technicianId) || 'N/A',
+          asc: unidadeNome,
+          unidadeId: row.unidade_id,
+          unidadeNome,
+          status,
+          routes: (routesByNumber.get(String(row.service_order_number)) || [])
+            .filter((r: any) => r.unidade_id === row.unidade_id)
+            .map((r: any) => {
+              const route = routeService.mapFromDb(r);
+              return {
+                id: route.id,
+                name: route.name,
+                technicianName: route.technicianName,
+                plannedDate: route.plannedDate instanceof Date ? route.plannedDate.toISOString() : undefined,
+                departureDate: route.departureDate instanceof Date ? route.departureDate.toISOString() : undefined,
+                arrivalDate: route.arrivalDate instanceof Date ? route.arrivalDate.toISOString() : undefined,
+              };
+            }),
+        };
+      });
+
+      return NextResponse.json(results, { headers: CORS_HEADERS });
+    }
+
     const sixMonthsAgo = subMonths(new Date(), 6);
 
     const [unidades, techRows, routeRows, orderRows] = await Promise.all([
