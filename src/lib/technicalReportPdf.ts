@@ -10,9 +10,8 @@ import type jsPDF from "jspdf";
 import type { PDFFont } from "pdf-lib";
 import { checklistService } from "@/services/supabase/checklistService";
 import { type TechnicalReport, type TechnicalReportPhoto, type TechnicalReportPhotoCategory, type ChecklistTemplate } from "@/lib/data";
-import { productPhotosOf, productPhotoLabel } from "@/lib/productLine";
-import { isPdfAttachment, RMA_CATEGORIES, RMA_CATEGORY_LABELS } from "@/lib/reportAttachments";
-import { format } from "date-fns";
+import { isPdfAttachment } from "@/lib/reportAttachments";
+import { buildPhotoSections, descriptionTitle, reportInfoFields, type SectionIcon } from "@/lib/reportSections";
 
 export const PRODUCT_LABELS: Record<string, string> = {
   produto_frontal: "Frontal",
@@ -122,13 +121,8 @@ async function loadImageViaFetch(url: string): Promise<LoadedImage> {
     el.src = dataUrl;
   });
 
-  // Foto vertical: gira 90° para caber na horizontal, igual às demais no PDF.
-  if (img.naturalHeight > img.naturalWidth) {
-    const rotated = rotateToLandscapeCanvas(img);
-    if (rotated) {
-      return { dataUrl: rotated, format: "JPEG", width: img.naturalHeight, height: img.naturalWidth };
-    }
-  }
+  // Foto vertical continua em pé: a tela do relatório mostra a foto inteira (object-contain)
+  // dentro do cartão 16:9 cinza, e o PDF faz igual — sem girar nem cortar.
 
   // Normaliza pra JPEG via canvas (ver comentário em normalizeToJpegCanvas) -
   // só cai pro dataUrl original (com o format detectado pelo mime) se o canvas
@@ -143,10 +137,164 @@ async function loadImageViaFetch(url: string): Promise<LoadedImage> {
   return { dataUrl, format: imgFormat, width: img.naturalWidth, height: img.naturalHeight };
 }
 
-function chunk<T>(arr: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+// ── Layout espelhado da tela do relatório (report-view) ─────────────────────
+// A tela usa um conteúdo de 688px de largura; no PDF esses 688px viram os 180mm úteis
+// da página A4, então toda medida da tela (em px) é convertida pela mesma escala.
+const PX_TO_MM = 180 / 688;
+const mm = (px: number) => px * PX_TO_MM;
+const pt = (px: number) => (px * PX_TO_MM) / 0.352778;
+
+type Rgb = readonly [number, number, number];
+const COLOR_PRIMARY: Rgb = [76, 111, 255]; // --primary (#4C6FFF)
+const COLOR_PRIMARY_SOFT: Rgb = [219, 226, 255]; // primary/20 sobre branco (borda do cabeçalho)
+const COLOR_MUTED: Rgb = [101, 112, 133]; // --muted-foreground
+const COLOR_BORDER: Rgb = [229, 231, 235]; // gray-200
+const COLOR_CARD_BG: Rgb = [249, 250, 251]; // gray-50
+const COLOR_TEXT: Rgb = [0, 0, 0];
+
+// Mesmas fontes da tela: Inter (texto), JetBrains Mono (OS/Produto/Série) e Space Grotesk (título).
+// Os arquivos (subconjunto latino) ficam em /public/fonts e são lidos só na hora de gerar o PDF;
+// sem rede ou se falhar, cai nas fontes padrão do PDF e o relatório sai igual, só com tipografia próxima.
+type PdfFontRef = { family: string; style: "normal" | "bold" };
+type PdfFonts = { body: PdfFontRef; medium: PdfFontRef; bold: PdfFontRef; mono: PdfFontRef; head: PdfFontRef };
+
+const FALLBACK_FONTS: PdfFonts = {
+  body: { family: "helvetica", style: "normal" },
+  medium: { family: "helvetica", style: "normal" },
+  bold: { family: "helvetica", style: "bold" },
+  mono: { family: "helvetica", style: "normal" },
+  head: { family: "helvetica", style: "bold" },
+};
+
+const FONT_FILES = {
+  inter400: "inter-400.ttf",
+  inter500: "inter-500.ttf",
+  inter700: "inter-700.ttf",
+  mono500: "jetbrains-mono-500.ttf",
+  head700: "space-grotesk-700.ttf",
+} as const;
+
+let fontDataPromise: Promise<Record<keyof typeof FONT_FILES, string>> | null = null;
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+function loadFontData() {
+  if (!fontDataPromise) {
+    fontDataPromise = (async () => {
+      const entries = await Promise.all(
+        Object.entries(FONT_FILES).map(async ([key, file]) => {
+          const res = await fetch(`/fonts/${file}`);
+          if (!res.ok) throw new Error(`fonte indisponível (HTTP ${res.status})`);
+          return [key, await blobToBase64(await res.blob())] as const;
+        })
+      );
+      return Object.fromEntries(entries) as Record<keyof typeof FONT_FILES, string>;
+    })();
+    // não guarda a falha: a próxima geração de PDF tenta de novo
+    fontDataPromise.catch(() => { fontDataPromise = null; });
+  }
+  return fontDataPromise;
+}
+
+async function registerPdfFonts(pdf: jsPDF): Promise<PdfFonts> {
+  try {
+    const d = await loadFontData();
+    pdf.addFileToVFS("inter-400.ttf", d.inter400);
+    pdf.addFont("inter-400.ttf", "Inter", "normal");
+    pdf.addFileToVFS("inter-500.ttf", d.inter500);
+    pdf.addFont("inter-500.ttf", "InterMedium", "normal");
+    pdf.addFileToVFS("inter-700.ttf", d.inter700);
+    pdf.addFont("inter-700.ttf", "Inter", "bold");
+    pdf.addFileToVFS("jetbrains-mono-500.ttf", d.mono500);
+    pdf.addFont("jetbrains-mono-500.ttf", "JetBrainsMono", "normal");
+    pdf.addFileToVFS("space-grotesk-700.ttf", d.head700);
+    pdf.addFont("space-grotesk-700.ttf", "SpaceGrotesk", "bold");
+    return {
+      body: { family: "Inter", style: "normal" },
+      medium: { family: "InterMedium", style: "normal" },
+      bold: { family: "Inter", style: "bold" },
+      mono: { family: "JetBrainsMono", style: "normal" },
+      head: { family: "SpaceGrotesk", style: "bold" },
+    };
+  } catch (e) {
+    console.warn("Fontes do relatório indisponíveis — usando as fontes padrão do PDF.", e);
+    return FALLBACK_FONTS;
+  }
+}
+
+// Ícones (lucide, os mesmos da tela) desenhados em PNG para entrar no PDF.
+const LOGO_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">` +
+  `<rect x="4" y="4" width="92" height="92" rx="24" fill="#0B1420" stroke="#16243A" stroke-width="1.5"/>` +
+  `<path d="M30 52 L44 66 L72 34" stroke="#17E9B0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+  `<circle cx="76" cy="26" r="6" fill="#4C6FFF"/></svg>`;
+
+function lucideSvg(inner: string) {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4C6FFF" ` +
+    `stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`
+  );
+}
+
+const SECTION_ICONS: Record<SectionIcon, string> = {
+  produto: lucideSvg(`<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>`),
+  defeito: lucideSvg(`<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>`),
+  reparo: lucideSvg(`<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>`),
+  rma: lucideSvg(`<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>`),
+  descricao: lucideSvg(`<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>`),
+  observacoes: lucideSvg(`<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`),
+  documento: lucideSvg(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>`),
+};
+
+function svgToPng(svg: string, size: number): Promise<string | null> {
+  return new Promise(resolve => {
+    try {
+      const img = new window.Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return resolve(null);
+          ctx.drawImage(img, 0, 0, size, size);
+          resolve(canvas.toDataURL("image/png"));
+        } catch { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    } catch { resolve(null); }
+  });
+}
+
+type PdfIcons = { logo: string | null } & Record<SectionIcon, string | null>;
+
+async function renderPdfIcons(): Promise<PdfIcons> {
+  const keys = Object.keys(SECTION_ICONS) as SectionIcon[];
+  const [logo, ...rest] = await Promise.all([svgToPng(LOGO_SVG, 256), ...keys.map(k => svgToPng(SECTION_ICONS[k], 96))]);
+  const out = { logo } as PdfIcons;
+  keys.forEach((k, i) => { out[k] = rest[i]; });
   return out;
+}
+
+type Ctx = { pdf: jsPDF; fonts: PdfFonts; icons: PdfIcons; x: number; width: number; margin: number; pageHeight: number };
+
+function setFont(pdf: jsPDF, f: PdfFontRef, sizePx: number, color: Rgb) {
+  pdf.setFont(f.family, f.style);
+  pdf.setFontSize(pt(sizePx));
+  pdf.setTextColor(color[0], color[1], color[2]);
+}
+
+// Largura do texto considerando o espaçamento entre letras (tracking) aplicado.
+function textWidth(pdf: jsPDF, text: string, charSpace = 0) {
+  return pdf.getTextWidth(text) + charSpace * text.length;
 }
 
 function fitContain(naturalW: number, naturalH: number, boxW: number, boxH: number) {
@@ -156,124 +304,180 @@ function fitContain(naturalW: number, naturalH: number, boxW: number, boxH: numb
   return { drawW, drawH, offX: (boxW - drawW) / 2, offY: (boxH - drawH) / 2 };
 }
 
-function ensureSpace(pdf: jsPDF, y: number, needed: number, margin: number, pageHeight: number): number {
-  if (y + needed > pageHeight - margin) {
-    pdf.addPage();
-    return margin;
+// Se o bloco não cabe no que sobra da página, abre outra; devolve o novo y.
+function ensureSpace(c: Ctx, y: number, needed: number): number {
+  if (y + needed > c.pageHeight - c.margin) {
+    c.pdf.addPage();
+    return c.margin;
   }
   return y;
 }
 
-function drawHeader(pdf: jsPDF, x: number, y: number, contentWidth: number): number {
-  const boxSize = 12;
-  pdf.setFillColor(26, 115, 232);
-  pdf.roundedRect(x, y, boxSize, boxSize, 2.5, 2.5, "F");
-  pdf.setTextColor(255, 255, 255);
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(14);
-  pdf.text("S", x + boxSize / 2, y + boxSize / 2 + 3.4, { align: "center" });
+function drawHeader(c: Ctx, y: number): number {
+  const { pdf, fonts, x, width } = c;
+  const logo = mm(44);
+  const textBlockH = mm(16.5 + 30);
+  const blockH = Math.max(logo, textBlockH);
+  const logoY = y + (blockH - logo) / 2;
+  if (c.icons.logo) {
+    pdf.addImage(c.icons.logo, "PNG", x, logoY, logo, logo);
+  } else {
+    pdf.setFillColor(11, 20, 32);
+    pdf.roundedRect(x, logoY, logo, logo, mm(10), mm(10), "F");
+  }
 
-  pdf.setTextColor(100, 116, 139);
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(7.5);
-  pdf.text("SMARTOS", x + boxSize + 5, y + 4.5);
+  const tx = x + logo + mm(12);
+  const textTop = y + (blockH - textBlockH) / 2;
 
-  pdf.setTextColor(15, 23, 42);
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(15);
-  pdf.text("Relatório Técnico", x + boxSize + 5, y + 10.5);
+  setFont(pdf, fonts.bold, 11, COLOR_MUTED);
+  const spacing = mm(11 * 0.1);
+  pdf.text("SMARTOS", tx, textTop + mm(16.5) * 0.72, { charSpace: spacing });
 
-  const bottom = y + boxSize + 4;
-  pdf.setDrawColor(26, 115, 232);
-  pdf.setLineWidth(0.6);
-  pdf.line(x, bottom, x + contentWidth, bottom);
-  return bottom + 7;
+  setFont(pdf, fonts.head, 24, COLOR_TEXT);
+  pdf.text("Relatório Técnico", tx, textTop + mm(16.5) + mm(30) * 0.74);
+
+  const lineY = y + blockH + mm(16);
+  pdf.setDrawColor(COLOR_PRIMARY_SOFT[0], COLOR_PRIMARY_SOFT[1], COLOR_PRIMARY_SOFT[2]);
+  pdf.setLineWidth(mm(2));
+  pdf.line(x, lineY, x + width, lineY);
+  return lineY + mm(1) + mm(24);
 }
 
-function drawInfoFields(pdf: jsPDF, x: number, y: number, fields: { label: string; value?: string; mono?: boolean }[], contentWidth: number): number {
-  const visible = fields.filter(f => f.value);
-  const cols = 3;
-  const colWidth = contentWidth / cols;
-  const rowHeight = 11;
+type InfoField = { label: string; value?: string; mono?: boolean };
 
-  visible.forEach((f, i) => {
-    const cx = x + (i % cols) * colWidth;
-    const cy = y + Math.floor(i / cols) * rowHeight;
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(6.5);
-    pdf.setTextColor(148, 163, 184);
-    pdf.text(f.label.toUpperCase(), cx, cy);
-    pdf.setFont(f.mono ? "courier" : "helvetica", "bold");
-    pdf.setFontSize(10);
-    pdf.setTextColor(15, 23, 42);
-    pdf.text(f.value!, cx, cy + 5);
+function drawInfoFields(c: Ctx, y: number, fields: InfoField[]): number {
+  const { pdf, fonts, x, width } = c;
+  const visible = fields.filter(f => f.value);
+  const gapX = mm(24);
+  const gapY = mm(12);
+  const labelH = mm(15);
+  const valueH = mm(20);
+  const labelSpace = mm(10 * 0.025);
+  const monoSpace = -mm(14 * 0.025);
+
+  // mede cada campo e quebra em linhas como o flex-wrap da tela
+  const measured = visible.map(f => {
+    const label = f.label.toUpperCase();
+    setFont(pdf, fonts.bold, 10, COLOR_MUTED);
+    const lw = textWidth(pdf, label, labelSpace);
+    if (f.mono) setFont(pdf, fonts.mono, 14, COLOR_TEXT); else setFont(pdf, fonts.medium, 14, COLOR_TEXT);
+    const vw = textWidth(pdf, f.value!, f.mono ? monoSpace : 0);
+    return { f, label, w: Math.max(lw, vw) };
   });
 
-  const rows = Math.ceil(visible.length / cols) || 1;
-  return y + rows * rowHeight + 3;
+  let cx = x;
+  let cy = y;
+  measured.forEach(m => {
+    if (cx > x && cx + m.w > x + width) {
+      cx = x;
+      cy += labelH + valueH + gapY;
+    }
+    setFont(pdf, fonts.bold, 10, COLOR_MUTED);
+    pdf.text(m.label, cx, cy + labelH * 0.72, { charSpace: labelSpace });
+    if (m.f.mono) {
+      setFont(pdf, fonts.mono, 14, COLOR_TEXT);
+      pdf.text(m.f.value!, cx, cy + labelH + valueH * 0.72, { charSpace: monoSpace });
+    } else {
+      setFont(pdf, fonts.medium, 14, COLOR_TEXT);
+      pdf.text(m.f.value!, cx, cy + labelH + valueH * 0.72);
+    }
+    cx += m.w + gapX;
+  });
+
+  return cy + labelH + valueH + mm(32);
 }
 
-function drawSectionTitle(pdf: jsPDF, x: number, y: number, title: string): number {
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(10);
-  pdf.setTextColor(26, 115, 232);
-  pdf.text(title.toUpperCase(), x, y);
-  return y + 5;
+const SECTION_TITLE_H = mm(20);
+const SECTION_TITLE_GAP = mm(12);
+const SECTION_GAP = mm(32);
+
+function drawSectionTitle(c: Ctx, y: number, title: string, icon?: SectionIcon): number {
+  const { pdf, fonts, x } = c;
+  let tx = x;
+  const iconPng = icon ? c.icons[icon] : null;
+  if (iconPng) {
+    const size = mm(16);
+    pdf.addImage(iconPng, "PNG", x, y + (SECTION_TITLE_H - size) / 2, size, size);
+    tx += size + mm(6);
+  }
+  setFont(pdf, fonts.bold, 14, COLOR_PRIMARY);
+  pdf.text(title.toUpperCase(), tx, y + SECTION_TITLE_H * 0.72, { charSpace: mm(14 * 0.025) });
+  return y + SECTION_TITLE_H + SECTION_TITLE_GAP;
 }
 
-function drawPhotoRow(
-  pdf: jsPDF,
-  x: number,
-  y: number,
-  contentWidth: number,
-  photos: { loaded: LoadedImage; label?: string }[],
-  perRow: number,
-  margin: number,
-  pageHeight: number
-): number {
-  const gap = 4;
-  const cardWidth = (contentWidth - gap * (perRow - 1)) / perRow;
-  const cardHeight = cardWidth * (9 / 16);
-  const rows = chunk(photos, perRow);
+type PdfPhoto = { loaded: LoadedImage; label?: string };
 
-  rows.forEach(row => {
-    const hasLabel = row.some(p => p.label);
-    const rowHeight = cardHeight + (hasLabel ? 5 : 0) + 2;
-    y = ensureSpace(pdf, y, rowHeight, margin, pageHeight);
+// Fotos em cartões 16:9 cinza-claro com borda, foto inteira dentro (object-contain), como na tela.
+// perRow/fixedCardPx: "Fotos do Produto" divide a linha em até 3 cartões iguais (flex-1);
+// as demais seções usam cartões de largura fixa (w-64) que quebram de linha.
+function drawPhotoGrid(c: Ctx, y: number, photos: PdfPhoto[], layout: { maxPerRow: number; fixedCardPx?: number }): number {
+  const { pdf, fonts, x, width } = c;
+  const gap = mm(16);
+  const labelBlock = mm(6 + 16);
+  const perRow = layout.fixedCardPx
+    ? Math.max(1, Math.floor((width + gap) / (mm(layout.fixedCardPx) + gap)))
+    : layout.maxPerRow;
 
-    row.forEach((p, i) => {
-      const cx = x + i * (cardWidth + gap);
-      pdf.setFillColor(249, 250, 251);
-      pdf.setDrawColor(229, 231, 235);
-      pdf.roundedRect(cx, y, cardWidth, cardHeight, 1.5, 1.5, "FD");
+  for (let i = 0; i < photos.length; i += perRow) {
+    const row = photos.slice(i, i + perRow);
+    const cardW = layout.fixedCardPx ? mm(layout.fixedCardPx) : (width - gap * (row.length - 1)) / row.length;
+    const cardH = cardW * (9 / 16);
+    const rowH = cardH + (row.some(p => p.label) ? labelBlock : 0);
+    y = ensureSpace(c, y, rowH);
 
-      const { drawW, drawH, offX, offY } = fitContain(p.loaded.width, p.loaded.height, cardWidth - 2, cardHeight - 2);
-      pdf.addImage(p.loaded.dataUrl, p.loaded.format, cx + 1 + offX, y + 1 + offY, drawW, drawH);
+    row.forEach((p, j) => {
+      const cx = x + j * (cardW + gap);
+      pdf.setFillColor(COLOR_CARD_BG[0], COLOR_CARD_BG[1], COLOR_CARD_BG[2]);
+      pdf.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
+      pdf.setLineWidth(mm(1));
+      pdf.roundedRect(cx, y, cardW, cardH, mm(6), mm(6), "FD");
+
+      const inset = mm(1);
+      const { drawW, drawH, offX, offY } = fitContain(p.loaded.width, p.loaded.height, cardW - inset * 2, cardH - inset * 2);
+      pdf.addImage(p.loaded.dataUrl, p.loaded.format, cx + inset + offX, y + inset + offY, drawW, drawH);
 
       if (p.label) {
-        pdf.setFont("helvetica", "bold");
-        pdf.setFontSize(7.5);
-        pdf.setTextColor(100, 116, 139);
-        pdf.text(p.label, cx + cardWidth / 2, y + cardHeight + 4, { align: "center" });
+        setFont(pdf, fonts.medium, 12, COLOR_MUTED);
+        pdf.text(p.label, cx + cardW / 2, y + cardH + mm(6) + mm(16) * 0.72, { align: "center" });
       }
     });
 
-    y += rowHeight;
-  });
-
-  return y + 3;
+    y += rowH + (i + perRow < photos.length ? gap : 0);
+  }
+  return y;
 }
 
-function drawTextSection(pdf: jsPDF, x: number, y: number, contentWidth: number, title: string, text: string, margin: number, pageHeight: number): number {
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(9.5);
-  const lines = pdf.splitTextToSize(text, contentWidth) as string[];
-  const neededHeight = 5 + lines.length * 4.6 + 6;
-  y = ensureSpace(pdf, y, neededHeight, margin, pageHeight);
-  y = drawSectionTitle(pdf, x, y, title);
-  pdf.setTextColor(30, 41, 59);
-  pdf.text(lines, x, y);
-  return y + lines.length * 4.6 + 6;
+// Altura da primeira linha de fotos + título: usada para não deixar o título sozinho no fim da página.
+function firstRowHeight(c: Ctx, photos: PdfPhoto[], layout: { maxPerRow: number; fixedCardPx?: number }): number {
+  const gap = mm(16);
+  const perRow = layout.fixedCardPx ? Math.max(1, Math.floor((c.width + gap) / (mm(layout.fixedCardPx) + gap))) : layout.maxPerRow;
+  const row = photos.slice(0, perRow);
+  const cardW = layout.fixedCardPx ? mm(layout.fixedCardPx) : (c.width - gap * (row.length - 1)) / row.length;
+  return cardW * (9 / 16) + (row.some(p => p.label) ? mm(22) : 0);
+}
+
+function drawPhotoSection(c: Ctx, y: number, title: string, icon: SectionIcon, photos: PdfPhoto[], layout: { maxPerRow: number; fixedCardPx?: number }): number {
+  y = ensureSpace(c, y, SECTION_TITLE_H + SECTION_TITLE_GAP + firstRowHeight(c, photos, layout));
+  y = drawSectionTitle(c, y, title, icon);
+  return drawPhotoGrid(c, y, photos, layout) + SECTION_GAP;
+}
+
+// Texto corrido (text-sm, whitespace-pre-wrap): quebra de página linha a linha para textos longos.
+function drawTextSection(c: Ctx, y: number, title: string, icon: SectionIcon, text: string): number {
+  const { pdf, fonts, x, width } = c;
+  setFont(pdf, fonts.body, 14, COLOR_TEXT);
+  const lines = pdf.splitTextToSize(text, width) as string[];
+  const lineH = mm(20);
+  y = ensureSpace(c, y, SECTION_TITLE_H + SECTION_TITLE_GAP + lineH * Math.min(lines.length, 3));
+  y = drawSectionTitle(c, y, title, icon);
+  setFont(pdf, fonts.body, 14, COLOR_TEXT);
+  lines.forEach(line => {
+    y = ensureSpace(c, y, lineH);
+    setFont(pdf, fonts.body, 14, COLOR_TEXT);
+    pdf.text(line, x, y + lineH * 0.72);
+    y += lineH;
+  });
+  return y + SECTION_GAP;
 }
 
 // ── Checklist anexado ao PDF ────────────────────────────────────────────────
@@ -429,12 +633,12 @@ async function loadPdfBytes(url: string): Promise<ArrayBuffer> {
 export async function buildAndDownloadPdf(report: TechnicalReport, opts?: { localPhotoUrls?: Record<string, string> }): Promise<{ failedPhotos: number }> {
   const { default: JsPdfCtor } = await import("jspdf");
 
-  const isRma = report.reportType === "rma";
-  // PDFs anexados (troca RMA) não viram imagem: as páginas deles são juntadas ao final do relatório.
-  const pdfAttachments = report.photos
-    .filter(p => isPdfAttachment({ path: p.path, url: p.url }))
-    .sort((a, b) => RMA_CATEGORIES.indexOf(a.category) - RMA_CATEGORIES.indexOf(b.category) || a.order - b.order);
-  const imagePhotos = report.photos.filter(p => !isPdfAttachment({ path: p.path, url: p.url }));
+  // Seções na mesma ordem e com os mesmos títulos da tela do relatório.
+  const sections = buildPhotoSections(report);
+  const sectionPhotos = sections.flatMap(section => section.photos);
+  // PDFs anexados (nota fiscal, carta de troca...) não viram imagem: as páginas deles são juntadas ao final do relatório, na ordem das seções.
+  const pdfAttachments = sectionPhotos.filter(p => isPdfAttachment({ path: p.path, url: p.url }));
+  const imagePhotos = sectionPhotos.filter(p => !isPdfAttachment({ path: p.path, url: p.url }));
 
   const results = await Promise.allSettled(imagePhotos.map(p => loadImageForPdf(opts?.localPhotoUrls?.[p.path] || p.url)));
   const loadedByPath = new Map<string, LoadedImage>();
@@ -452,106 +656,52 @@ export async function buildAndDownloadPdf(report: TechnicalReport, opts?: { loca
   });
 
   const pdf = new JsPdfCtor("p", "mm", "a4");
+  const [fonts, icons] = await Promise.all([registerPdfFonts(pdf), renderPdfIcons()]);
   const margin = 15;
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
-  const contentWidth = pageWidth - margin * 2;
+  const c: Ctx = { pdf, fonts, icons, x: margin, width: pageWidth - margin * 2, margin, pageHeight };
   let y = margin;
 
-  y = drawHeader(pdf, margin, y, contentWidth);
-  y = drawInfoFields(
-    pdf,
-    margin,
-    y,
-    [
-      { label: "OS", value: report.serviceOrderNumber, mono: true },
-      { label: "Data", value: format(report.createdAt, "dd/MM/yyyy") },
-      { label: "Técnico", value: report.technicianName },
-      { label: "Produto", value: report.productModel, mono: true },
-      { label: "Série", value: report.serialNumber, mono: true },
-      ...(isRma ? [{ label: "Tipo", value: "Troca RMA" }] : []),
-    ],
-    contentWidth
-  );
-  y += 4;
+  y = drawHeader(c, y);
+  y = drawInfoFields(c, y, reportInfoFields(report));
 
   // PDF incompleto precisa ser óbvio mesmo depois de enviado por WhatsApp: marca em vermelho no topo.
   if (failedPhotos > 0) {
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(10);
-    pdf.setTextColor(200, 30, 30);
-    const warn = pdf.splitTextToSize(`ATENÇÃO: ${failedPhotos} de ${report.photos.length} foto(s) não puderam ser incluídas neste PDF. Gere o PDF novamente em Meus Relatórios.`, contentWidth) as string[];
+    setFont(pdf, fonts.bold, 14, [200, 30, 30]);
+    const warn = pdf.splitTextToSize(`ATENÇÃO: ${failedPhotos} de ${report.photos.length} foto(s) não puderam ser incluídas neste PDF. Gere o PDF novamente em Meus Relatórios.`, c.width) as string[];
     pdf.text(warn, margin, y + 3);
-    y += warn.length * 5 + 4;
-    pdf.setTextColor(0, 0, 0);
-    pdf.setFont("helvetica", "normal");
+    y += warn.length * mm(20) + mm(16);
   }
 
-  // Fotos do produto: as pedidas para a linha do produto (frontal/traseira/serial ou as configuradas no admin).
-  const productPhotosList = productPhotosOf(report.photos).filter(p => loadedByPath.has(p.path));
-
-  if (productPhotosList.length > 0) {
-    y = ensureSpace(pdf, y, 6, margin, pageHeight);
-    y = drawSectionTitle(pdf, margin, y, "Fotos do Produto");
-    y = drawPhotoRow(
-      pdf,
-      margin,
-      y,
-      contentWidth,
-      productPhotosList.map(p => ({ loaded: loadedByPath.get(p.path)!, label: productPhotoLabel(p.category, p.label) })),
-      3,
-      margin,
-      pageHeight
-    );
-  }
-
-  const defectPhotos = report.photos
-    .filter(p => p.category === "defeito" && loadedByPath.has(p.path))
-    .sort((a, b) => a.order - b.order);
-  if (defectPhotos.length > 0) {
-    y = ensureSpace(pdf, y, 6, margin, pageHeight);
-    y = drawSectionTitle(pdf, margin, y, "Defeito Apresentado");
-    y = drawPhotoRow(pdf, margin, y, contentWidth, defectPhotos.map(p => ({ loaded: loadedByPath.get(p.path)! })), 2, margin, pageHeight);
-  }
-
-  const repairPhotos = report.photos
-    .filter(p => p.category === "pos_reparo" && loadedByPath.has(p.path))
-    .sort((a, b) => a.order - b.order);
-  if (repairPhotos.length > 0) {
-    y = ensureSpace(pdf, y, 6, margin, pageHeight);
-    y = drawSectionTitle(pdf, margin, y, "Pós-Reparo");
-    y = drawPhotoRow(pdf, margin, y, contentWidth, repairPhotos.map(p => ({ loaded: loadedByPath.get(p.path)! })), 2, margin, pageHeight);
-  }
-
-  // Troca RMA: fotos do produto novo e do produto antigo (os PDFs anexados entram como páginas ao final).
-  if (isRma) {
-    for (const cat of RMA_CATEGORIES) {
-      const catPhotos = imagePhotos.filter(p => p.category === cat && loadedByPath.has(p.path)).sort((a, b) => a.order - b.order);
-      const catPdfs = pdfAttachments.filter(p => p.category === cat).length;
-      if (catPhotos.length === 0 && catPdfs === 0) continue;
-      y = ensureSpace(pdf, y, 6, margin, pageHeight);
-      y = drawSectionTitle(pdf, margin, y, RMA_CATEGORY_LABELS[cat]);
-      if (catPhotos.length > 0) {
-        y = drawPhotoRow(pdf, margin, y, contentWidth, catPhotos.map(p => ({ loaded: loadedByPath.get(p.path)! })), 2, margin, pageHeight);
-      }
-      if (catPdfs > 0) {
-        y = ensureSpace(pdf, y, 8, margin, pageHeight);
-        pdf.setFont("helvetica", "italic");
-        pdf.setFontSize(9);
-        pdf.setTextColor(90, 90, 90);
-        pdf.text(`${catPdfs} PDF anexado${catPdfs > 1 ? "s" : ""} nas páginas seguintes.`, margin, y + 3);
-        pdf.setTextColor(0, 0, 0);
-        pdf.setFont("helvetica", "normal");
-        y += 8;
-      }
+  for (const section of sections) {
+    const images: PdfPhoto[] = section.photos
+      .filter(p => loadedByPath.has(p.path))
+      .map(p => ({ loaded: loadedByPath.get(p.path)!, ...(section.labeled && p.label ? { label: p.label } : {}) }));
+    const pdfCount = section.photos.filter(p => isPdfAttachment({ path: p.path, url: p.url })).length;
+    if (images.length === 0 && pdfCount === 0) continue;
+    const layout = section.labeled ? { maxPerRow: 3 } : { maxPerRow: 2, fixedCardPx: 256 };
+    if (images.length > 0) {
+      y = drawPhotoSection(c, y, section.title, section.icon, images, layout);
+    } else {
+      y = ensureSpace(c, y, SECTION_TITLE_H + SECTION_TITLE_GAP + mm(24));
+      y = drawSectionTitle(c, y, section.title, section.icon);
+    }
+    if (pdfCount > 0) {
+      // O título já foi desenhado e o espaçamento da seção já foi somado: volta o espaço antes de escrever o aviso.
+      if (images.length > 0) y -= SECTION_GAP - mm(4);
+      y = ensureSpace(c, y, mm(24));
+      setFont(pdf, fonts.body, 13, COLOR_MUTED);
+      pdf.text(`${pdfCount} PDF anexado${pdfCount > 1 ? "s" : ""} nas páginas seguintes.`, margin, y + mm(14));
+      y += mm(24) + SECTION_GAP;
     }
   }
 
   if (report.repairDescription) {
-    y = drawTextSection(pdf, margin, y, contentWidth, isRma ? "Descrição da Troca" : "Descrição do Reparo", report.repairDescription, margin, pageHeight);
+    y = drawTextSection(c, y, descriptionTitle(report.reportType), "descricao", report.repairDescription);
   }
   if (report.observations) {
-    y = drawTextSection(pdf, margin, y, contentWidth, "Observações", report.observations, margin, pageHeight);
+    y = drawTextSection(c, y, "Observações", "observacoes", report.observations);
   }
 
   const reportBytes = pdf.output("arraybuffer");

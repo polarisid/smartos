@@ -3,13 +3,12 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { technicalReportService } from "@/services/supabase/technicalReportService";
-import { type TechnicalReport, type TechnicalReportPhoto, type TechnicalReportPhotoCategory } from "@/lib/data";
+import { type TechnicalReport, type TechnicalReportPhoto } from "@/lib/data";
 import { buildAndDownloadPdf, rotateToLandscapeCanvas } from "@/lib/technicalReportPdf";
-import { productPhotosOf, productPhotoLabel } from "@/lib/productLine";
+import { buildPhotoSections, descriptionTitle, reportInfoFields, type SectionIcon } from "@/lib/reportSections";
 import { Button } from "@/components/ui/button";
 import { Loader2, Download, ScanLine, AlertTriangle, Wrench, MessageSquare, ClipboardList, FileText, RefreshCw } from "lucide-react";
-import { isPdfAttachment, attachmentDisplayName, RMA_CATEGORIES, RMA_CATEGORY_LABELS } from "@/lib/reportAttachments";
-import { format } from "date-fns";
+import { isPdfAttachment, attachmentDisplayName } from "@/lib/reportAttachments";
 
 export default function ReportViewPage() {
   const { serviceOrderNumber } = useParams() as { serviceOrderNumber: string };
@@ -58,9 +57,7 @@ export default function ReportViewPage() {
     );
   }
 
-  const productPhotos = productPhotosOf(report.photos);
-  const defectPhotos = report.photos.filter(p => p.category === "defeito").sort((a, b) => a.order - b.order);
-  const repairPhotos = report.photos.filter(p => p.category === "pos_reparo").sort((a, b) => a.order - b.order);
+  const sections = buildPhotoSections(report);
 
   return (
     <div className="max-w-3xl mx-auto p-6 md:p-10 bg-white text-black min-h-screen">
@@ -81,65 +78,31 @@ export default function ReportViewPage() {
         </div>
 
         <div className="pdf-atomic flex flex-wrap gap-x-6 gap-y-3 text-sm mb-8">
-          <InfoField label="OS" value={report.serviceOrderNumber} mono />
-          <InfoField label="Data" value={format(report.createdAt, "dd/MM/yyyy")} />
-          <InfoField label="Técnico" value={report.technicianName} />
-          <InfoField label="Produto" value={report.productModel} mono />
-          <InfoField label="Série" value={report.serialNumber} mono />
-          {report.reportType === "rma" && <InfoField label="Tipo" value="Troca RMA" />}
+          {reportInfoFields(report).map(f => <InfoField key={f.label} label={f.label} value={f.value} mono={f.mono} />)}
         </div>
 
-        {productPhotos.length > 0 && (
-          <ReportSection title="Fotos do Produto" icon={ScanLine}>
+        {sections.map(section => (
+          <ReportSection key={section.key} title={section.title} icon={SECTION_ICONS[section.icon]}>
             <div className="flex flex-wrap gap-4">
-              {productPhotos.map((photo, i) => (
-                <PhotoCard key={photo.path || i} photo={photo} label={productPhotoLabel(photo.category, photo.label)} className="min-w-[30%] flex-1" />
+              {section.photos.map(photo => isPdfAttachment({ path: photo.path, url: photo.url }) ? (
+                <a key={photo.path} href={photo.url} target="_blank" rel="noreferrer" className="flex w-64 items-center gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm shadow-sm hover:bg-gray-100">
+                  <FileText className="h-6 w-6 shrink-0" />
+                  <span className="break-all">{attachmentDisplayName({ path: photo.path, url: photo.url })}</span>
+                </a>
+              ) : (
+                <PhotoCard
+                  key={photo.path}
+                  photo={photo}
+                  label={section.labeled ? photo.label : undefined}
+                  className={section.labeled ? "min-w-[30%] flex-1" : "w-64"}
+                />
               ))}
             </div>
           </ReportSection>
-        )}
-
-        {defectPhotos.length > 0 && (
-          <ReportSection title="Defeito Apresentado" icon={AlertTriangle}>
-            <div className="flex flex-wrap gap-4">
-              {defectPhotos.map(photo => (
-                <PhotoCard key={photo.path} photo={photo} className="w-64" />
-              ))}
-            </div>
-          </ReportSection>
-        )}
-
-        {repairPhotos.length > 0 && (
-          <ReportSection title="Pós-Reparo" icon={Wrench}>
-            <div className="flex flex-wrap gap-4">
-              {repairPhotos.map(photo => (
-                <PhotoCard key={photo.path} photo={photo} className="w-64" />
-              ))}
-            </div>
-          </ReportSection>
-        )}
-
-        {RMA_CATEGORIES.map(cat => {
-          const items = report.photos.filter(p => p.category === cat).sort((a, b) => a.order - b.order);
-          if (items.length === 0) return null;
-          return (
-            <ReportSection key={cat} title={RMA_CATEGORY_LABELS[cat]} icon={RefreshCw}>
-              <div className="flex flex-wrap gap-4">
-                {items.map(photo => isPdfAttachment({ path: photo.path, url: photo.url }) ? (
-                  <a key={photo.path} href={photo.url} target="_blank" rel="noreferrer" className="flex w-64 items-center gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-sm shadow-sm hover:bg-gray-100">
-                    <FileText className="h-6 w-6 shrink-0" />
-                    <span className="break-all">{attachmentDisplayName({ path: photo.path, url: photo.url })}</span>
-                  </a>
-                ) : (
-                  <PhotoCard key={photo.path} photo={photo} className="w-64" />
-                ))}
-              </div>
-            </ReportSection>
-          );
-        })}
+        ))}
 
         {report.repairDescription && (
-          <ReportSection title={report.reportType === "rma" ? "Descrição da Troca" : "Descrição do Reparo"} icon={ClipboardList}>
+          <ReportSection title={descriptionTitle(report.reportType)} icon={ClipboardList}>
             <p className="text-sm whitespace-pre-wrap">{report.repairDescription}</p>
           </ReportSection>
         )}
@@ -153,6 +116,16 @@ export default function ReportViewPage() {
     </div>
   );
 }
+
+const SECTION_ICONS: Record<SectionIcon, React.ComponentType<{ className?: string }>> = {
+  produto: ScanLine,
+  defeito: AlertTriangle,
+  reparo: Wrench,
+  rma: RefreshCw,
+  descricao: ClipboardList,
+  observacoes: MessageSquare,
+  documento: FileText,
+};
 
 function InfoField({ label, value, mono }: { label: string; value?: string; mono?: boolean }) {
   if (!value) return null;

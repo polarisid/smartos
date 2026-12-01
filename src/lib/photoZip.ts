@@ -8,6 +8,14 @@ const CATEGORY_FILENAME: Record<TechnicalReportPhotoCategory, string> = {
     pos_reparo: "POS_REPARO",
     rma_novo: "PRODUTO_NOVO",
     rma_antigo: "PRODUTO_ANTIGO",
+    antigo_frontal: "ANTIGO_FRONTAL",
+    antigo_traseira: "ANTIGO_TRASEIRA",
+    antigo_serial: "ANTIGO_SERIAL",
+    novo_frontal: "NOVO_FRONTAL",
+    novo_traseira: "NOVO_TRASEIRA",
+    novo_serial: "NOVO_SERIAL",
+    nota_fiscal: "NOTA_FISCAL",
+    carta_troca: "CARTA_TROCA",
 };
 const CATEGORY_ORDER = Object.keys(CATEGORY_FILENAME) as TechnicalReportPhotoCategory[];
 // Foto do produto com nome próprio: vai depois do serial e antes do defeito, e o arquivo leva o nome da chave.

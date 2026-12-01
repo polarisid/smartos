@@ -339,6 +339,8 @@ export const technicalReportService = {
       consumerName: row.consumer_name,
       productModel: row.product_model,
       serialNumber: row.serial_number,
+      newProductModel: row.new_product_model || undefined,
+      newSerialNumber: row.new_serial_number || undefined,
       photos: row.photos || [],
       repairDescription: row.repair_description,
       observations: row.observations,
@@ -362,6 +364,8 @@ export const technicalReportService = {
     if (obj.consumerName !== undefined) row.consumer_name = obj.consumerName;
     if (obj.productModel !== undefined) row.product_model = obj.productModel;
     if (obj.serialNumber !== undefined) row.serial_number = obj.serialNumber;
+    if (obj.newProductModel !== undefined) row.new_product_model = obj.newProductModel;
+    if (obj.newSerialNumber !== undefined) row.new_serial_number = obj.newSerialNumber;
     if (obj.photos !== undefined) row.photos = obj.photos;
     if (obj.repairDescription !== undefined) row.repair_description = obj.repairDescription;
     if (obj.observations !== undefined) row.observations = obj.observations;

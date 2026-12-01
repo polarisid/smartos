@@ -33,7 +33,7 @@ import { format } from "date-fns";
 import { isProductPhotoCategory, productPhotoLabel } from "@/lib/productLine";
 import { downloadPhotosFromPdfs } from "@/lib/pdfImages";
 import { downloadChecklistPdf } from "@/lib/technicalReportPdf";
-import { isPdfAttachment, attachmentDisplayName, RMA_CATEGORY_LABELS } from "@/lib/reportAttachments";
+import { isPdfAttachment, attachmentDisplayName, EXCHANGE_CATEGORY_LABELS } from "@/lib/reportAttachments";
 
 const CATEGORY_LABELS: Record<TechnicalReportPhotoCategory, string> = {
   produto_frontal: "Produto - Frontal",
@@ -41,8 +41,7 @@ const CATEGORY_LABELS: Record<TechnicalReportPhotoCategory, string> = {
   produto_serial: "Produto - Etiqueta Serial",
   defeito: "Defeito Apresentado",
   pos_reparo: "Pós-Reparo",
-  rma_novo: RMA_CATEGORY_LABELS.rma_novo,
-  rma_antigo: RMA_CATEGORY_LABELS.rma_antigo,
+  ...EXCHANGE_CATEGORY_LABELS,
 };
 
 // Fotos do produto com nome próprio (configuradas por linha) caem no "Produto - <nome>".
@@ -107,6 +106,14 @@ const CATEGORY_FILENAME_LABELS: Record<TechnicalReportPhotoCategory, string> = {
   pos_reparo: "POS_REPARO",
   rma_novo: "PRODUTO_NOVO",
   rma_antigo: "PRODUTO_ANTIGO",
+  antigo_frontal: "ANTIGO_FRONTAL",
+  antigo_traseira: "ANTIGO_TRASEIRA",
+  antigo_serial: "ANTIGO_SERIAL",
+  novo_frontal: "NOVO_FRONTAL",
+  novo_traseira: "NOVO_TRASEIRA",
+  novo_serial: "NOVO_SERIAL",
+  nota_fiscal: "NOTA_FISCAL",
+  carta_troca: "CARTA_TROCA",
 };
 
 function photoFilename(report: TechnicalReport, category: TechnicalReportPhotoCategory, url: string, index: number) {

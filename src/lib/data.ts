@@ -426,7 +426,7 @@ export type TechnicalReportPhoto = {
   order: number;
 };
 
-export type TechnicalReportType = 'reparo' | 'visita' | 'rma';
+export type TechnicalReportType = 'reparo' | 'visita' | 'rma' | 'coleta';
 
 export type TechnicalReport = {
   id: string;
@@ -437,6 +437,9 @@ export type TechnicalReport = {
   consumerName?: string;
   productModel?: string;
   serialNumber?: string;
+  /** Troca RMA: modelo e série do kit novo (quando houver); productModel/serialNumber são do produto antigo. */
+  newProductModel?: string;
+  newSerialNumber?: string;
   photos: TechnicalReportPhoto[];
   repairDescription?: string;
   observations?: string;

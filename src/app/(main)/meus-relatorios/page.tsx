@@ -21,7 +21,7 @@ import { buildAndDownloadPdf } from "@/lib/technicalReportPdf";
 import { flushQueue, getPendingReport, subscribe, subscribeSync, type PendingReportSummary, type SyncState } from "@/lib/offlineReportQueue";
 import type { TechnicalReport } from "@/lib/data";
 
-const TYPE_LABEL: Record<string, string> = { reparo: "Reparo", visita: "Visita", rma: "Troca RMA" };
+const TYPE_LABEL: Record<string, string> = { reparo: "Reparo", visita: "Visita", rma: "Troca RMA", coleta: "Coleta" };
 
 export default function MeusRelatoriosPage() {
   const { appUser } = useAuth();

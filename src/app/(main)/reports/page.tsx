@@ -29,8 +29,8 @@ import { buildAndDownloadPdf } from "@/lib/technicalReportPdf";
 import { compressImageIfNeeded } from "@/lib/imageCompression";
 import { queueReport, flushQueue, type PendingReportPhoto } from "@/lib/offlineReportQueue";
 import { isNetworkLikeError } from "@/lib/reportUploader";
-import { Camera, Loader2, Plus, Trash2, Download, Search, ScanLine, ClipboardList, Wrench, ClipboardCheck, RefreshCw, FileText } from "lucide-react";
-import { isPdfAttachment, attachmentDisplayName, isRmaCategory, MAX_PDF_ATTACHMENT_BYTES, RMA_CATEGORIES, RMA_CATEGORY_LABELS } from "@/lib/reportAttachments";
+import { Camera, Loader2, Plus, Trash2, Download, Search, ScanLine, ClipboardList, Wrench, ClipboardCheck, RefreshCw, FileText, PackageOpen } from "lucide-react";
+import { isPdfAttachment, attachmentDisplayName, categoryBelongsToType, EXCHANGE_CATEGORY_LABELS, EXCHANGE_LETTER_CATEGORY, INVOICE_CATEGORY, MAX_PDF_ATTACHMENT_BYTES, NEW_PRODUCT_SLOTS, NEW_SERIAL_CATEGORY, OLD_PRODUCT_SLOTS, OLD_SERIAL_CATEGORY } from "@/lib/reportAttachments";
 
 type LocalPhoto = {
   id: string;
@@ -47,8 +47,8 @@ type LocalPhoto = {
 // Fotos obrigatórias: as do produto marcadas como obrigatórias na configuração da linha + defeito (+ pós-reparo no reparo).
 // Numa visita (sem reparo concluído), não faz sentido cobrar foto do pós-reparo nem descrição do que foi feito.
 function requiredCategoriesFor(reportType: TechnicalReportType, productSlots: ProductPhotoSlot[]): TechnicalReportPhotoCategory[] {
-  // Troca RMA: só as duas categorias (produto novo e produto antigo); cada uma aceita foto ou PDF.
-  if (reportType === "rma") return [...RMA_CATEGORIES];
+  // Coleta e troca RMA: fotos do produto antigo (frontal, traseira e serial). Kit novo, nota fiscal e carta de troca são opcionais.
+  if (reportType === "rma" || reportType === "coleta") return OLD_PRODUCT_SLOTS.map(slot => slot.key);
   return [
     ...productSlots.filter(slot => slot.required).map(slot => slot.key),
     "defeito",
@@ -82,6 +82,9 @@ function ReportsPageInner() {
   const productLine = productLineFromModel(productModel);
   const configuredSlots = productLine ? photoConfig[productLine] : DEFAULT_PRODUCT_SLOTS;
   const [serialNumber, setSerialNumber] = useState("");
+  // Troca RMA: modelo e série do kit novo (quando houver). Modelo/série acima são do produto antigo.
+  const [newProductModel, setNewProductModel] = useState("");
+  const [newSerialNumber, setNewSerialNumber] = useState("");
   const [repairDescription, setRepairDescription] = useState("");
   const [observations, setObservations] = useState("");
   const [checklistTemplateId, setChecklistTemplateId] = useState("");
@@ -186,6 +189,8 @@ function ReportsPageInner() {
     setConsumerName("");
     setProductModel("");
     setSerialNumber("");
+    setNewProductModel("");
+    setNewSerialNumber("");
     setRepairDescription("");
     setObservations("");
     setChecklistTemplateId("");
@@ -220,7 +225,7 @@ function ReportsPageInner() {
     }
   };
 
-  const handleSlotFile = async (category: TechnicalReportPhotoCategory, fileList: FileList | null) => {
+  const handleSlotFile = async (category: TechnicalReportPhotoCategory, fileList: FileList | null, slots: { key: string; label: string }[] = productSlots) => {
     const rawFile = fileList?.[0];
     if (!rawFile) return;
     const file = await compressPhoto(rawFile);
@@ -229,15 +234,18 @@ function ReportsPageInner() {
       const existing = prev.find(p => p.category === category);
       if (existing && !existing.url) URL.revokeObjectURL(existing.previewUrl);
       const next = prev.filter(p => p.category !== category);
-      const slotIndex = productSlots.findIndex(slot => slot.key === category);
-      const label = slotIndex >= 0 ? productSlots[slotIndex].label : undefined;
+      const slotIndex = slots.findIndex(slot => slot.key === category);
+      const label = slotIndex >= 0 ? slots[slotIndex].label : undefined;
       return [...next, { id: crypto.randomUUID(), category, ...(label ? { label } : {}), file, previewUrl: URL.createObjectURL(file), order: Math.max(slotIndex, 0) }];
     });
 
-    if (category === "produto_serial") {
+    if (category === "produto_serial" || category === OLD_SERIAL_CATEGORY) {
       // Código de barras lido da foto ORIGINAL (mais nítida pra decodificar);
       // o OCR por IA recebe a versão otimizada (menor, sobe mais rápido).
-      processSerialPhoto(rawFile, file);
+      processSerialPhoto(rawFile, file, "main");
+    } else if (category === NEW_SERIAL_CATEGORY) {
+      // Serial do kit novo: lê a etiqueta e preenche modelo/série do kit novo.
+      processSerialPhoto(rawFile, file, "new");
     }
   };
 
@@ -267,21 +275,21 @@ function ReportsPageInner() {
     }
   };
 
-  const processSerialPhoto = async (rawFile: File, file: File) => {
+  const processSerialPhoto = async (rawFile: File, file: File, target: "main" | "new") => {
     setIsReadingLabel(true);
     const barcode = await scanBarcodeFromFile(rawFile);
     if (barcode) {
-      setSerialNumber(barcode);
+      (target === "new" ? setNewSerialNumber : setSerialNumber)(barcode);
       setIsReadingLabel(false);
       toast({ title: "Serial lido do código de barras!", description: barcode });
       return;
     }
     setIsReadingLabel(false);
     // Sem barcode legível → cai no OCR por IA (preenche modelo e série).
-    await readLabelFromPhoto(file);
+    await readLabelFromPhoto(file, target);
   };
 
-  const readLabelFromPhoto = async (file: File) => {
+  const readLabelFromPhoto = async (file: File, target: "main" | "new" = "main") => {
     setIsReadingLabel(true);
     try {
       const imageBase64 = await new Promise<string>((resolve, reject) => {
@@ -302,8 +310,8 @@ function ReportsPageInner() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Falha ao ler a etiqueta.");
 
-      if (data.model) setProductModel(data.model);
-      if (data.serial) setSerialNumber(data.serial);
+      if (data.model) (target === "new" ? setNewProductModel : setProductModel)(data.model);
+      if (data.serial) (target === "new" ? setNewSerialNumber : setSerialNumber)(data.serial);
 
       if (data.model || data.serial) {
         toast({ title: "Etiqueta lida!", description: [data.model, data.serial].filter(Boolean).join(" · ") });
@@ -377,6 +385,8 @@ function ReportsPageInner() {
       setConsumerName(report.consumerName || "");
       setProductModel(report.productModel || "");
       setSerialNumber(report.serialNumber || "");
+      setNewProductModel(report.newProductModel || "");
+      setNewSerialNumber(report.newSerialNumber || "");
       setRepairDescription(report.repairDescription || "");
       setObservations(report.observations || "");
       setChecklistTemplateId(report.checklistTemplateId || "");
@@ -439,7 +449,7 @@ function ReportsPageInner() {
   const handleSave = async () => {
     if (isSaving) return;
     // Ao trocar o tipo do relatório, o que foi anexado para outro tipo não vai junto (RMA tem categorias próprias).
-    const savePhotos = photos.filter(p => reportType === "rma" ? isRmaCategory(p.category) : !isRmaCategory(p.category));
+    const savePhotos = photos.filter(p => categoryBelongsToType(p.category, reportType));
     if (preparingCount > 0) {
       toast({ title: "Aguarde...", description: "Ainda otimizando as fotos." });
       return;
@@ -461,7 +471,7 @@ function ReportsPageInner() {
     // Sem as fotos obrigatórias não dá para dar baixa na OS: confirma antes de seguir (continua possível, ex.: foto impossível de tirar).
     const missingRequired = requiredCategories.filter(cat => !savePhotos.some(p => p.category === cat));
     if (missingRequired.length > 0) {
-      const labelOf = (cat: string) => isRmaCategory(cat) ? RMA_CATEGORY_LABELS[cat] : cat === "defeito" ? "Defeito apresentado" : cat === "pos_reparo" ? "Pós-reparo" : (productSlots.find(s => s.key === cat)?.label || productPhotoLabel(cat));
+      const labelOf = (cat: string) => EXCHANGE_CATEGORY_LABELS[cat] ? EXCHANGE_CATEGORY_LABELS[cat] : cat === "defeito" ? "Defeito apresentado" : cat === "pos_reparo" ? "Pós-reparo" : (productSlots.find(s => s.key === cat)?.label || productPhotoLabel(cat));
       const proceed = window.confirm(`Faltam ${missingRequired.length} foto(s) obrigatória(s): ${missingRequired.map(labelOf).join(", ")}.\n\nSem elas não dá para dar baixa nesta OS. Salvar mesmo assim?`);
       if (!proceed) return;
     }
@@ -479,6 +489,8 @@ function ReportsPageInner() {
       consumerName: consumerName || undefined,
       productModel: productModel || undefined,
       serialNumber: serialNumber || undefined,
+      newProductModel: reportType === "rma" ? newProductModel.trim() || undefined : undefined,
+      newSerialNumber: reportType === "rma" ? newSerialNumber.trim() || undefined : undefined,
       repairDescription: reportType === "visita" ? undefined : repairDescription.trim(),
       observations: observations || undefined,
       checklistTemplateId: checklistTemplateId || undefined,
@@ -565,6 +577,8 @@ function ReportsPageInner() {
         consumerName: consumerName || undefined,
         productModel: productModel || undefined,
         serialNumber: serialNumber || undefined,
+        newProductModel: reportType === "rma" ? newProductModel.trim() || undefined : undefined,
+        newSerialNumber: reportType === "rma" ? newSerialNumber.trim() || undefined : undefined,
         photos: photos.filter(p => p.url && p.path).map(p => ({ category: p.category, url: p.url!, path: p.path!, order: p.order })),
         repairDescription: reportType === "visita" ? undefined : repairDescription.trim(),
         observations: observations || undefined,
@@ -586,7 +600,43 @@ function ReportsPageInner() {
   const multiPhotos = (category: TechnicalReportPhotoCategory) =>
     photos.filter(p => p.category === category);
 
+  const isExchange = reportType === "rma" || reportType === "coleta";
   const requiredCategories = requiredCategoriesFor(reportType, productSlots);
+
+  // Grade de fotos de posição fixa (frontal/traseira/serial...). A foto da etiqueta serial é lida para preencher modelo e série.
+  const renderSlotGrid = (slots: { key: string; label: string }[], serialKey: string) => (
+    <div className="grid grid-cols-3 gap-2 md:gap-3">
+      {slots.map(slot => {
+        const photo = photos.find(p => p.category === slot.key);
+        const isSerialSlot = slot.key === serialKey;
+        return (
+          <div key={slot.key} className="space-y-1.5">
+            <label className="block aspect-video rounded-lg border-2 border-dashed border-muted-foreground/30 overflow-hidden relative cursor-pointer hover:border-primary/50 transition-colors bg-muted/30">
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={e => handleSlotFile(slot.key, e.target.files, slots)}
+              />
+              {photo ? (
+                <img src={photo.previewUrl} alt={slot.label} className="w-full h-full object-contain" />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center text-muted-foreground gap-1">
+                  {isSerialSlot ? <ScanLine className="h-5 w-5" /> : <Camera className="h-5 w-5" />}
+                </div>
+              )}
+              {isSerialSlot && isReadingLabel && (
+                <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                  <Loader2 className="h-6 w-6 text-white animate-spin" />
+                </div>
+              )}
+            </label>
+            <p className="text-[11px] md:text-xs text-center font-medium leading-tight">{slot.label}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
   const completedCount = requiredCategories.filter(cat => photos.some(p => p.category === cat)).length;
 
   return (
@@ -600,8 +650,10 @@ function ReportsPageInner() {
             {reportType === "visita"
               ? "Preencha os dados da visita: fotos do produto e do defeito apresentado."
               : reportType === "rma"
-                ? "Troca RMA: fotos (ou PDF) do produto novo e do produto antigo."
-                : "Preencha ao final do reparo: fotos do produto, do defeito apresentado e do pós-reparo."}
+                ? "Troca RMA: fotos do produto antigo e do kit novo (quando houver), nota fiscal e carta de troca (foto ou PDF)."
+                : reportType === "coleta"
+                  ? "Coleta: fotos do produto do cliente (frontal, traseira e serial) e a nota fiscal, se houver."
+                  : "Preencha ao final do reparo: fotos do produto, do defeito apresentado e do pós-reparo."}
           </CardDescription>
           <div className="flex items-center gap-2 pt-1">
             <div className="flex-1 flex gap-1">
@@ -618,7 +670,7 @@ function ReportsPageInner() {
         <CardContent className="space-y-4 px-1 pb-3 pt-0 md:space-y-6 md:p-6 md:pt-0 [&_input]:h-10 [&_button[role=combobox]]:h-10 md:[&_input]:h-10 md:[&_button[role=combobox]]:h-10">
           <div className="space-y-1.5">
             <Label>Tipo de Relatório</Label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <button
                 type="button"
                 onClick={() => setReportType("reparo")}
@@ -639,6 +691,13 @@ function ReportsPageInner() {
                 className={`flex items-center justify-center gap-2 rounded-md border py-2 text-sm font-medium transition-colors ${reportType === "rma" ? "border-primary bg-primary/10 text-primary" : "border-input text-muted-foreground hover:bg-muted/50"}`}
               >
                 <RefreshCw className="h-4 w-4" /> Troca RMA
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportType("coleta")}
+                className={`flex items-center justify-center gap-2 rounded-md border py-2 text-sm font-medium transition-colors ${reportType === "coleta" ? "border-primary bg-primary/10 text-primary" : "border-input text-muted-foreground hover:bg-muted/50"}`}
+              >
+                <PackageOpen className="h-4 w-4" /> Coleta
               </button>
             </div>
           </div>
@@ -669,17 +728,29 @@ function ReportsPageInner() {
               <Input value={consumerName} onChange={e => setConsumerName(e.target.value)} placeholder="Ex: João Silva" />
             </div>
             <div className="space-y-1.5">
-              <Label>Modelo do Produto</Label>
+              <Label>{isExchange ? "Modelo do Produto Antigo" : "Modelo do Produto"}</Label>
               <Input value={productModel} onChange={e => setProductModel(e.target.value)} placeholder="Ex: Samsung QN55..." />
               {productLine && <p className="text-xs text-muted-foreground">Linha: <span className="font-semibold text-foreground">{PRODUCT_LINE_LABELS[productLine]}</span></p>}
             </div>
             <div className="space-y-1.5">
-              <Label>Número de Série</Label>
+              <Label>{isExchange ? "Número de Série do Produto Antigo" : "Número de Série"}</Label>
               <Input value={serialNumber} onChange={e => setSerialNumber(e.target.value)} placeholder="Lido do código de barras ou detectado pela foto" />
             </div>
+            {reportType === "rma" && (
+              <>
+                <div className="space-y-1.5">
+                  <Label>Modelo do Kit Novo <span className="font-normal text-muted-foreground">(quando houver)</span></Label>
+                  <Input value={newProductModel} onChange={e => setNewProductModel(e.target.value)} placeholder="Lido da foto do serial do kit novo" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Série do Kit Novo <span className="font-normal text-muted-foreground">(quando houver)</span></Label>
+                  <Input value={newSerialNumber} onChange={e => setNewSerialNumber(e.target.value)} placeholder="Lido do código de barras ou detectado pela foto" />
+                </div>
+              </>
+            )}
           </div>
 
-          <div className={productSlots.length === 0 || reportType === "rma" ? "hidden" : "space-y-2"}>
+          <div className={productSlots.length === 0 || isExchange ? "hidden" : "space-y-2"}>
             <Label className="text-sm font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
               Fotos do Produto
               {isReadingLabel && <span className="inline-flex items-center gap-1 text-primary normal-case font-normal"><Loader2 className="h-3 w-3 animate-spin" /> lendo etiqueta...</span>}
@@ -692,52 +763,51 @@ function ReportsPageInner() {
                   ? "Lista padrão: não há fotos configuradas para esta linha nesta unidade."
                   : `Lista configurada para ${productLine ? PRODUCT_LINE_LABELS[productLine] : "esta linha"}.`}
             </p>
-            <div className="grid grid-cols-3 gap-2 md:gap-3">
-              {productSlots.map(slot => {
-                const photo = photos.find(p => p.category === slot.key);
-                const isSerialSlot = slot.key === "produto_serial";
-                return (
-                  <div key={slot.key} className="space-y-1.5">
-                    <label className="block aspect-video rounded-lg border-2 border-dashed border-muted-foreground/30 overflow-hidden relative cursor-pointer hover:border-primary/50 transition-colors bg-muted/30">
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={e => handleSlotFile(slot.key, e.target.files)}
-                      />
-                      {photo ? (
-                        <img src={photo.previewUrl} alt={slot.label} className="w-full h-full object-contain" />
-                      ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center text-muted-foreground gap-1">
-                          {isSerialSlot ? <ScanLine className="h-5 w-5" /> : <Camera className="h-5 w-5" />}
-                        </div>
-                      )}
-                      {isSerialSlot && isReadingLabel && (
-                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                          <Loader2 className="h-6 w-6 text-white animate-spin" />
-                        </div>
-                      )}
-                    </label>
-                    <p className="text-[11px] md:text-xs text-center font-medium leading-tight">{slot.label}</p>
-                  </div>
-                );
-              })}
-            </div>
+            {renderSlotGrid(productSlots, "produto_serial")}
           </div>
 
-          {reportType === "rma" && RMA_CATEGORIES.map(cat => (
+          {isExchange && (
+            <div className="space-y-2">
+              <Label className="text-sm font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+                Produto Antigo {reportType === "coleta" ? "(coletado do cliente)" : "(do cliente)"}
+                {isReadingLabel && <span className="inline-flex items-center gap-1 text-primary normal-case font-normal"><Loader2 className="h-3 w-3 animate-spin" /> lendo etiqueta...</span>}
+              </Label>
+              <p className="text-[11px] leading-tight text-muted-foreground">A foto do serial preenche o modelo e a série do produto antigo.</p>
+              {renderSlotGrid(OLD_PRODUCT_SLOTS, OLD_SERIAL_CATEGORY)}
+            </div>
+          )}
+
+          {reportType === "rma" && (
+            <div className="space-y-2">
+              <Label className="text-sm font-bold uppercase tracking-wide text-muted-foreground">Kit Novo <span className="font-normal normal-case tracking-normal">(quando houver)</span></Label>
+              <p className="text-[11px] leading-tight text-muted-foreground">A foto do serial preenche o modelo e a série do kit novo.</p>
+              {renderSlotGrid(NEW_PRODUCT_SLOTS, NEW_SERIAL_CATEGORY)}
+            </div>
+          )}
+
+          {isExchange && (
             <PhotoCategorySection
-              key={cat}
-              title={RMA_CATEGORY_LABELS[cat]}
-              category={cat}
-              photos={multiPhotos(cat)}
+              title="Nota Fiscal (foto ou PDF)"
+              category={INVOICE_CATEGORY}
+              photos={multiPhotos(INVOICE_CATEGORY)}
               onAdd={handleMultiFiles}
               onRemove={removePhoto}
               allowPdf
             />
-          ))}
+          )}
 
-          {reportType !== "rma" && (
+          {reportType === "rma" && (
+            <PhotoCategorySection
+              title="Carta de Troca (foto ou PDF)"
+              category={EXCHANGE_LETTER_CATEGORY}
+              photos={multiPhotos(EXCHANGE_LETTER_CATEGORY)}
+              onAdd={handleMultiFiles}
+              onRemove={removePhoto}
+              allowPdf
+            />
+          )}
+
+          {!isExchange && (
             <PhotoCategorySection
               title="Defeito Apresentado"
               category="defeito"
@@ -769,14 +839,14 @@ function ReportsPageInner() {
             </div>
           )}
 
-          {reportType === "rma" && (
+          {isExchange && (
             <div className="space-y-1.5">
-              <Label>Descrição da Troca (opcional)</Label>
+              <Label>{reportType === "rma" ? "Descrição da Troca (opcional)" : "Descrição da Coleta (opcional)"}</Label>
               <Textarea
                 value={repairDescription}
                 onChange={e => setRepairDescription(e.target.value)}
                 rows={3}
-                placeholder="Motivo da troca, o que foi substituído, protocolo do RMA..."
+                placeholder={reportType === "rma" ? "Motivo da troca, o que foi substituído, protocolo do RMA..." : "Motivo da coleta, estado do produto, protocolo..."}
               />
             </div>
           )}
