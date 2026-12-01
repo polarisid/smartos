@@ -21,9 +21,9 @@ export async function GET(req: NextRequest) {
 
     const orders = await fetchOpenOrders(table);
     // Aproveita a leitura para atualizar a cópia local dos telefones (se falhar, a conferência segue normal).
-    await persistOpenOrders(auth.admin, unidadeId, orders).catch(e => console.error('Falha ao atualizar a cópia dos telefones:', e));
+    const cache = await persistOpenOrders(auth.admin, unidadeId, orders).catch(e => { console.error('Falha ao atualizar a cópia dos telefones:', e); return null; });
     const stops = req.nextUrl.searchParams.get('stops') === '1' ? await fetchOpenStops(table) : undefined;
-    return NextResponse.json({ orders, ...(stops ? { stops } : {}), fetchedAt: new Date().toISOString() });
+    return NextResponse.json({ orders, ...(stops ? { stops } : {}), cache, fetchedAt: new Date().toISOString() });
   } catch (error) {
     console.error('external-orders/open error:', error);
     return NextResponse.json({ error: 'Falha ao consultar o outro sistema.' }, { status: 502 });

@@ -4,6 +4,15 @@
 import type { RoutePart, RouteStop } from "./data";
 import type { SheetDef } from "./spreadsheetXml";
 
+/**
+ * Tipos de serviço do GSPN que o SmartOS não trabalha: ficam de fora da lista de OS abertas, da conferência e da montagem
+ * de rota. CI = Carry-In (o cliente leva o aparelho à assistência). Para incluir/excluir um tipo, mude só esta lista.
+ */
+export const EXCLUDED_SERVICE_TYPES = ["CI"];
+
+/** Filtro PostgREST (.or) que tira os tipos excluídos e mantém as OS sem tipo preenchido. */
+export const serviceTypeFilter = (): string => `service_type.is.null,service_type.not.in.(${EXCLUDED_SERVICE_TYPES.join(",")})`;
+
 /** Número da OS só com dígitos (o outro sistema e o SmartOS às vezes diferem em espaços/zeros à esquerda). */
 export function normalizeOs(s?: string | null): string {
     return String(s ?? "").replace(/\D/g, "").replace(/^0+/, "");

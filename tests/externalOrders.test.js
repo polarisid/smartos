@@ -121,3 +121,8 @@ test("roteirizar da nuvem: linha do GSPN vira parada com peças e data da visita
     assert.equal(stop.stopType, "padrao");
     assert.deepEqual(stop.parts.map(p => [p.code, p.quantity, p.description]), [["BN94-1", 2, "Placa"], ["BN96-2", 1, ""]]);
 });
+
+test("tipos de serviço excluídos (CI) saem do filtro e OS sem tipo continua valendo", () => {
+    assert.deepEqual(lib.EXCLUDED_SERVICE_TYPES, ["CI"]);
+    assert.equal(lib.serviceTypeFilter(), "service_type.is.null,service_type.not.in.(CI)");
+});

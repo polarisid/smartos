@@ -3,7 +3,7 @@
 // O código só faz SELECT, em colunas fixas, na tabela da assistência da unidade (unidades.asc_code).
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { formatPhone, gspnRowToStop, isContactFresh, osToClose, parsePhones, type OpenOrder } from "./externalOrders";
+import { formatPhone, gspnRowToStop, isContactFresh, osToClose, parsePhones, serviceTypeFilter, type OpenOrder } from "./externalOrders";
 import type { RouteStop } from "./data";
 
 export function isExternalConfigured(): boolean {
@@ -77,6 +77,7 @@ export async function fetchOpenOrders(table: string): Promise<OpenOrder[]> {
             .from(table)
             .select(OPEN_COLUMNS)
             .is("removido_em", null)
+            .or(serviceTypeFilter())
             .order("id", { ascending: true })
             .range(from, from + step - 1);
         if (error) throw error;
@@ -111,7 +112,7 @@ const STOP_COLUMNS = `service_order_no, asc_job_no, nome_cliente, cidade, bairro
 export async function fetchOpenStops(table: string): Promise<Record<string, RouteStop>> {
     const out: Record<string, RouteStop> = {};
     for (let from = 0; from < 10000; from += 1000) {
-        const { data, error } = await other().from(table).select(STOP_COLUMNS).is("removido_em", null).order("id", { ascending: true }).range(from, from + 999);
+        const { data, error } = await other().from(table).select(STOP_COLUMNS).is("removido_em", null).or(serviceTypeFilter()).order("id", { ascending: true }).range(from, from + 999);
         if (error) throw error;
         for (const r of (data || []) as any[]) {
             const stop = gspnRowToStop(r);

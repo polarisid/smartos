@@ -31,7 +31,7 @@ export const externalOrderService = {
   },
 
   /** OS abertas no outro sistema (admin/master). Com withStops, vem também a parada pronta de cada OS (para montar rota). */
-  async getOpenOrders(unidadeId?: string | null, opts?: { withStops?: boolean }): Promise<{ orders: OpenOrder[]; stops?: Record<string, RouteStop>; fetchedAt: string }> {
+  async getOpenOrders(unidadeId?: string | null, opts?: { withStops?: boolean }): Promise<{ orders: OpenOrder[]; stops?: Record<string, RouteStop>; /** Resultado de guardar os telefones na cópia local (null = falhou). */ cache?: { saved: number; closed: number } | null; fetchedAt: string }> {
     const q = new URLSearchParams();
     if (unidadeId) q.set("unidadeId", unidadeId);
     if (opts?.withStops) q.set("stops", "1");
