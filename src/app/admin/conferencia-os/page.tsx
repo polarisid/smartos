@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { AlertTriangle, FileSpreadsheet, Loader2, MessageCircle, Phone, RefreshCw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -9,17 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import { useActiveRoutes } from "@/hooks/queries";
+import { useOpenOrders } from "@/hooks/useOpenOrders";
 import {
-  SITUATION_LABEL, formatPhone, isMobile, parsePhones, reconcileOrders, reconciliationSheet, telHref, whatsappHref,
-  type ReconciledOrder, type Situation,
+  DATE_CHECK_LABEL, SITUATION_LABEL, checkStopDates, dateCheckSheet, formatPhone, isMobile, parsePhones, reconciliationSheet, telHref, whatsappHref,
+  type DateCheckRow, type DateCheckStatus, type ReconciledOrder, type Situation, type StopForCheck,
 } from "@/lib/externalOrders";
 import { downloadSpreadsheet } from "@/lib/spreadsheetXml";
-import { ExternalOrderError, externalOrderService } from "@/services/externalOrderService";
-import { serviceOrderService } from "@/services/supabase/serviceOrderService";
+import { ExternalOrderError } from "@/services/externalOrderService";
 
 const ALL = "all";
 const PAGE = 200;
@@ -35,40 +33,7 @@ const SITUATION_BADGE: Record<Situation, string> = {
  */
 export default function ConferenciaOsPage() {
   const { toast } = useToast();
-  const { activeUnidadeId, appUser } = useAuth();
-  const isMaster = appUser?.role === "master";
-  const keyBase = [activeUnidadeId, appUser?.uid];
-  const needUnidade = isMaster && !activeUnidadeId;
-
-  const { data: external, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ["external-open-orders", ...keyBase],
-    queryFn: () => externalOrderService.getOpenOrders(activeUnidadeId),
-    enabled: !!appUser?.uid && !needUnidade,
-    staleTime: 2 * 60 * 1000,
-    retry: false,
-  });
-  const orders = external?.orders;
-
-  // Atendimentos já lançados no SmartOS para essas OS (em lotes, pelo serviço).
-  const numbers = useMemo(() => (orders ?? []).map(o => o.os), [orders]);
-  const { data: launched = [] } = useQuery({
-    queryKey: ["external-launched", ...keyBase, numbers.length, external?.fetchedAt],
-    queryFn: async () => (await serviceOrderService.getByNumbers(numbers)).map(o => o.serviceOrderNumber),
-    enabled: numbers.length > 0,
-    staleTime: 2 * 60 * 1000,
-  });
-  const { data: routes = [] } = useActiveRoutes();
-
-  const inRoute = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const r of routes) {
-      if (r.isDraft || r.isCanceled || r.kind === "delivery") continue;
-      for (const s of r.stops || []) if (s.serviceOrder && !m.has(s.serviceOrder)) m.set(s.serviceOrder, r.name);
-    }
-    return m;
-  }, [routes]);
-
-  const { rows, counts } = useMemo(() => reconcileOrders(orders ?? [], launched, inRoute), [orders, launched, inRoute]);
+  const { orders, rows, counts, routes, needUnidade, external, isLoading, isFetching, error, refetch } = useOpenOrders();
 
   const [situation, setSituation] = useState<Situation | typeof ALL>("sem_rota");
   const [statusFilter, setStatusFilter] = useState(ALL);
@@ -98,6 +63,38 @@ export default function ConferenciaOsPage() {
 
   const errCode = error instanceof ExternalOrderError ? error.code : undefined;
 
+  // ---- Datas das rotas x GSPN ----
+  const [tab, setTab] = useState<"abertas" | "datas">("abertas");
+  const [dateStatus, setDateStatus] = useState<DateCheckStatus | typeof ALL>("diferente");
+  const [dateSearch, setDateSearch] = useState("");
+  const [dateLimit, setDateLimit] = useState(PAGE);
+  const stopsToCheck = useMemo<StopForCheck[]>(() => {
+    const out: StopForCheck[] = [];
+    for (const r of routes) {
+      if (r.isDraft || r.isCanceled || r.kind === "delivery") continue;
+      for (const st of r.stops || []) {
+        if (!st.serviceOrder) continue;
+        out.push({ os: st.serviceOrder, routeName: r.name, technicianName: r.technicianName, stopDate: st.firstVisitDate, city: st.city, consumer: st.consumerName });
+      }
+    }
+    return out;
+  }, [routes]);
+  const dateCheck = useMemo(() => checkStopDates(stopsToCheck, orders), [stopsToCheck, orders]);
+  const dateVisible = useMemo(() => {
+    const q = dateSearch.trim().toLowerCase();
+    return dateCheck.rows.filter(r => {
+      if (dateStatus !== ALL && r.status !== dateStatus) return false;
+      return !q || [r.os, r.routeName, r.technicianName, r.consumer, r.city].some(v => (v || "").toLowerCase().includes(q));
+    });
+  }, [dateCheck, dateStatus, dateSearch]);
+  const exportDates = () => {
+    if (dateVisible.length === 0) {
+      toast({ variant: "destructive", title: "Nada para exportar", description: "Ajuste os filtros." });
+      return;
+    }
+    downloadSpreadsheet(`datas-rotas-gspn-${format(new Date(), "yyyy-MM-dd")}`, [dateCheckSheet(dateVisible)]);
+  };
+
   return (
     <div className="flex flex-col gap-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -109,7 +106,7 @@ export default function ConferenciaOsPage() {
           <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching || needUnidade}>
             {isFetching ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />} Atualizar
           </Button>
-          <Button variant="outline" size="sm" onClick={exportSheet}><FileSpreadsheet className="mr-2 h-4 w-4" /> Exportar planilha</Button>
+          <Button variant="outline" size="sm" onClick={tab === "datas" ? exportDates : exportSheet}><FileSpreadsheet className="mr-2 h-4 w-4" /> Exportar planilha</Button>
         </div>
       </div>
 
@@ -131,7 +128,13 @@ export default function ConferenciaOsPage() {
       )}
 
       {!error && !needUnidade && (
-        <>
+        <Tabs value={tab} onValueChange={v => setTab(v as typeof tab)}>
+          <TabsList>
+            <TabsTrigger value="abertas">OS abertas</TabsTrigger>
+            <TabsTrigger value="datas">Datas das rotas{dateCheck.counts.diferente > 0 ? ` (${dateCheck.counts.diferente})` : ""}</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="abertas" className="mt-4 flex flex-col gap-6">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
               { label: "Abertas no outro sistema", value: rows.length, cls: "" },
@@ -196,9 +199,87 @@ export default function ConferenciaOsPage() {
               )}
             </CardContent>
           </Card>
-        </>
+          </TabsContent>
+
+          <TabsContent value="datas" className="mt-4 flex flex-col gap-6">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+              {(Object.keys(DATE_CHECK_LABEL) as DateCheckStatus[]).map(k => (
+                <Card key={k}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{DATE_CHECK_LABEL[k]}</p><p className={`text-2xl font-bold ${k === "diferente" && dateCheck.counts[k] > 0 ? "text-red-600" : ""}`}>{isLoading ? "…" : dateCheck.counts[k]}</p></CardContent></Card>
+              ))}
+            </div>
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Data da parada na rota x agendamento no GSPN</CardTitle>
+                <CardDescription>
+                  Compara a data da visita de cada parada das rotas ativas com o último agendamento da OS no GSPN (sem agendamento, usa a 1ª visita).
+                  &quot;Data diferente&quot; = reagendaram um dos lados depois que a rota foi montada: ajuste a rota ou o GSPN.
+                </CardDescription>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Select value={dateStatus} onValueChange={v => { setDateStatus(v as typeof dateStatus); setDateLimit(PAGE); }}>
+                    <SelectTrigger className="w-[230px]"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL}>Todas as situações</SelectItem>
+                      {(Object.keys(DATE_CHECK_LABEL) as DateCheckStatus[]).map(k => <SelectItem key={k} value={k}>{DATE_CHECK_LABEL[k]}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <div className="relative min-w-[200px] flex-1">
+                    <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input className="pl-8" placeholder="Buscar OS, rota, técnico, cliente..." value={dateSearch} onChange={e => { setDateSearch(e.target.value); setDateLimit(PAGE); }} />
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {isLoading ? <p className="text-sm text-muted-foreground">Carregando do outro sistema...</p> : dateVisible.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-muted-foreground">{stopsToCheck.length === 0 ? "Nenhuma OS em rotas ativas." : "Nenhuma parada com esses filtros."}</p>
+                ) : (
+                  <>
+                    <p className="mb-2 text-xs text-muted-foreground">{dateVisible.length} parada(s)</p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>OS</TableHead><TableHead>Rota</TableHead><TableHead>Data na rota</TableHead>
+                          <TableHead>GSPN: agendamento</TableHead><TableHead>GSPN: 1ª visita</TableHead><TableHead className="text-right">Diferença</TableHead><TableHead>Situação</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {dateVisible.slice(0, dateLimit).map((r, i) => <DateRow key={`${r.os}-${r.routeName}-${i}`} r={r} />)}
+                      </TableBody>
+                    </Table>
+                    {dateVisible.length > dateLimit && (
+                      <div className="pt-3 text-center"><Button variant="outline" size="sm" onClick={() => setDateLimit(l => l + PAGE)}>Mostrar mais ({dateVisible.length - dateLimit})</Button></div>
+                    )}
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
       )}
     </div>
+  );
+}
+
+const DATE_BADGE: Record<DateCheckStatus, string> = {
+  ok: "bg-green-600/15 text-green-700 hover:bg-green-600/15 dark:text-green-400",
+  diferente: "bg-red-600/15 text-red-700 hover:bg-red-600/15 dark:text-red-400",
+  sem_agendamento: "bg-amber-500/15 text-amber-700 hover:bg-amber-500/15 dark:text-amber-400",
+  sem_data_rota: "bg-amber-500/15 text-amber-700 hover:bg-amber-500/15 dark:text-amber-400",
+  fora_do_gspn: "bg-sky-500/15 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300",
+};
+
+const gspnShow = (v?: string) => (!v || v.trim() === "00/00/0000" ? "—" : v);
+
+function DateRow({ r }: { r: DateCheckRow }) {
+  return (
+    <TableRow>
+      <TableCell className="font-mono font-semibold">{r.os}<span className="block font-sans text-xs font-normal text-muted-foreground">{r.consumer}</span></TableCell>
+      <TableCell className="text-sm">{r.routeName}{r.technicianName && <span className="block text-xs text-muted-foreground">{r.technicianName}</span>}</TableCell>
+      <TableCell className="whitespace-nowrap">{r.stopDate?.trim() || "—"}</TableCell>
+      <TableCell className={`whitespace-nowrap ${r.gspnField === "agendamento" ? "font-semibold" : "text-muted-foreground"}`}>{gspnShow(r.appointment)}</TableCell>
+      <TableCell className={`whitespace-nowrap ${r.gspnField === "primeira_visita" ? "font-semibold" : "text-muted-foreground"}`}>{gspnShow(r.firstVisit)}</TableCell>
+      <TableCell className="whitespace-nowrap text-right">{r.diffDays == null ? "—" : r.diffDays === 0 ? "0" : `${r.diffDays > 0 ? "+" : ""}${r.diffDays} dia(s)`}</TableCell>
+      <TableCell><Badge className={DATE_BADGE[r.status]}>{DATE_CHECK_LABEL[r.status]}</Badge>{r.gspnStatus && <span className="mt-1 block text-xs text-muted-foreground">{r.gspnStatus}</span>}</TableCell>
+    </TableRow>
   );
 }
 

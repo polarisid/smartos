@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { type Route } from "@/lib/data";
+import { warmPhones } from "@/services/warmPhones";
 
 // A rota foi alterada por outra pessoa entre abrir e salvar.
 export class RouteConflictError extends Error {
@@ -93,6 +94,8 @@ export const routeService = {
       const col = missingColumnOf(error, dbData);
       if (col) { delete dbData[col]; droppedColumns.add(col); continue; }
       if (error) throw error;
+      // Ao montar a rota, já guarda o telefone das paradas (cópia local): depois o contato abre na hora. Não bloqueia nem falha a criação.
+      if (typeof window !== 'undefined' && data.stops?.length) void warmPhones(data.stops.map(s => s.serviceOrder), unidadeId);
       return newDoc.id;
     }
     throw new Error('Não foi possível criar a rota.');

@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import type { OpenOrder } from "@/lib/externalOrders";
+import type { RouteStop } from "@/lib/data";
 
 export type OsPhone = { telefone: string | null; telefones: string[]; status?: string };
 
@@ -29,8 +30,12 @@ export const externalOrderService = {
     return phones;
   },
 
-  /** OS abertas no outro sistema (admin/master). */
-  async getOpenOrders(unidadeId?: string | null): Promise<{ orders: OpenOrder[]; fetchedAt: string }> {
-    return call(`/api/external-orders/open${unidadeId ? `?unidadeId=${encodeURIComponent(unidadeId)}` : ""}`);
+  /** OS abertas no outro sistema (admin/master). Com withStops, vem também a parada pronta de cada OS (para montar rota). */
+  async getOpenOrders(unidadeId?: string | null, opts?: { withStops?: boolean }): Promise<{ orders: OpenOrder[]; stops?: Record<string, RouteStop>; fetchedAt: string }> {
+    const q = new URLSearchParams();
+    if (unidadeId) q.set("unidadeId", unidadeId);
+    if (opts?.withStops) q.set("stops", "1");
+    const qs = q.toString();
+    return call(`/api/external-orders/open${qs ? `?${qs}` : ""}`);
   },
 };

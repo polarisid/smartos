@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticate, unidadeFor } from '@/lib/serverAuth';
-import { fetchPhonesByOs, isExternalConfigured, phoneFields, tableForUnidade } from '@/lib/externalOrdersServer';
+import { getPhonesCached, isExternalConfigured, phoneFields, tableForUnidade } from '@/lib/externalOrdersServer';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
     const table = await tableForUnidade(auth.admin, unidadeId);
     if (!table) return NextResponse.json({ error: 'Esta unidade não tem assistência vinculada ao outro sistema.', code: 'no_asc' }, { status: 404 });
 
-    const found = await fetchPhonesByOs(table, numbers);
+    // Cópia local primeiro (rápido); o que falta vem do outro sistema e já fica guardado.
+    const found = await getPhonesCached(auth.admin, unidadeId, table, numbers);
     const result: Record<string, { telefone: string | null; telefones: string[]; status?: string }> = {};
     for (const n of numbers) {
       const p = found.get(n);

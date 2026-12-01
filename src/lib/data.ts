@@ -331,6 +331,8 @@ export type RouteStop = {
     deliveryNote?: string;
     /** Rota de entrega: OS finalizada manualmente pela equipe (data ISO), para quando o técnico não lançou o atendimento. Vale até a OS ser reaberta ou lançada de novo. */
     manualFinalizedAt?: string;
+    /** 'gspn' = a parada veio da lista de OS abertas do GSPN (nuvem), não da planilha colada. */
+    source?: 'gspn';
     zipMismatch?: boolean;
     zipMismatchDetails?: string;
     suggestedCityState?: string;

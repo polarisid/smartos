@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticate, unidadeFor } from '@/lib/serverAuth';
-import { fetchOpenOrders, isExternalConfigured, tableForUnidade } from '@/lib/externalOrdersServer';
+import { fetchOpenOrders, fetchOpenStops, isExternalConfigured, persistOpenOrders, tableForUnidade } from '@/lib/externalOrdersServer';
 
 export const dynamic = 'force-dynamic';
 
 // OS abertas no outro sistema (da assistência da unidade), para a conferência do admin.
-// GET ?unidadeId=...  (unidadeId só vale para master)
+// GET ?unidadeId=...  (unidadeId só vale para master). Com ?stops=1 vem também, por número de OS, a parada pronta para montar rota.
 export async function GET(req: NextRequest) {
   try {
     if (!isExternalConfigured()) {
@@ -19,7 +19,11 @@ export async function GET(req: NextRequest) {
     const table = await tableForUnidade(auth.admin, unidadeId);
     if (!table) return NextResponse.json({ error: 'Esta unidade não tem assistência vinculada ao outro sistema.', code: 'no_asc' }, { status: 404 });
 
-    return NextResponse.json({ orders: await fetchOpenOrders(table), fetchedAt: new Date().toISOString() });
+    const orders = await fetchOpenOrders(table);
+    // Aproveita a leitura para atualizar a cópia local dos telefones (se falhar, a conferência segue normal).
+    await persistOpenOrders(auth.admin, unidadeId, orders).catch(e => console.error('Falha ao atualizar a cópia dos telefones:', e));
+    const stops = req.nextUrl.searchParams.get('stops') === '1' ? await fetchOpenStops(table) : undefined;
+    return NextResponse.json({ orders, ...(stops ? { stops } : {}), fetchedAt: new Date().toISOString() });
   } catch (error) {
     console.error('external-orders/open error:', error);
     return NextResponse.json({ error: 'Falha ao consultar o outro sistema.' }, { status: 502 });

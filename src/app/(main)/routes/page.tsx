@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { format, differenceInDays, isAfter } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
+import { warmPhones } from "@/services/warmPhones";
 import { useActiveRoutes, useDeliveryRoutes, useServiceOrdersByNumbers, useBorrowingOrders, useVisitTemplate } from "@/hooks/queries";
 import { makeOtherDeliveryLookup } from "@/lib/deliveryHistory";
 import { useAuth } from "@/context/AuthContext";
@@ -73,6 +74,19 @@ export default function RoutesPage() {
     const { toast } = useToast();
     const { appUser } = useAuth();
     const queryClient = useQueryClient();
+    // Telefone das paradas já no aparelho (vem da cópia local do servidor): o contato abre na hora e também sem internet.
+    const { appUser: phoneUser, activeUnidadeId } = useAuth();
+    const warmedPhones = useRef(new Set<string>());
+    useEffect(() => {
+        const uid = phoneUser?.uid;
+        if (!uid || phoneUser?.role === 'driver' || typeof navigator === 'undefined' || !navigator.onLine) return;
+        const todo = Array.from(new Set(stopNumbers)).filter(os => os && !warmedPhones.current.has(os) && !queryClient.getQueryData(['os-phone', os, activeUnidadeId, uid])).slice(0, 300);
+        if (todo.length === 0) return;
+        todo.forEach(os => warmedPhones.current.add(os));
+        void warmPhones(todo, activeUnidadeId).then(found => {
+            Object.entries(found).forEach(([os, v]) => queryClient.setQueryData(['os-phone', os, activeUnidadeId, uid], v));
+        });
+    }, [stopNumbers, phoneUser?.uid, phoneUser?.role, activeUnidadeId, queryClient]);
 
     const [blockedOrders, setBlockedOrders] = useState<Record<string, string>>({});
     const [isBlocksLoaded, setIsBlocksLoaded] = useState(false);

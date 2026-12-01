@@ -4,7 +4,7 @@ import { createHash, timingSafeEqual } from 'crypto';
 import { subMonths } from 'date-fns';
 import { routeService } from '@/services/supabase/routeService';
 import { serviceOrderService } from '@/services/supabase/serviceOrderService';
-import { fetchPhonesByOs, isExternalConfigured, phoneFields, tableForUnidade } from '@/lib/externalOrdersServer';
+import { getPhonesCached, isExternalConfigured, phoneFields, tableForUnidade } from '@/lib/externalOrdersServer';
 
 // Este endpoint não tem usuário logado (é consumido por outro sistema), então a
 // RLS do banco bloquearia tudo com a chave anônima. Ele lê com a service role
@@ -69,7 +69,7 @@ async function addPhones(admin: ReturnType<typeof getSupabaseAdmin>, items: Phon
     for (const [unidadeId, list] of Array.from(byUnidade)) {
       const table = await tableForUnidade(admin, unidadeId);
       if (!table) continue;
-      const found = await fetchPhonesByOs(table, list.map(i => String(i.number)));
+      const found = await getPhonesCached(admin, unidadeId, table, list.map(i => String(i.number)));
       for (const i of list) Object.assign(i.target, phoneFields(found.get(String(i.number))));
     }
   } catch (error) {

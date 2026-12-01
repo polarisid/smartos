@@ -33,6 +33,7 @@ import { triggerWebhook } from "@/lib/webhook";
 import { type Route, type RouteStop, type RoutePoint, type ServiceOrder } from "@/lib/data";
 import { parseRouteText } from "@/lib/parseRouteText";
 import { tagStopsWithZipMismatch, geocodeAddressText } from "@/lib/geocode";
+import { CloudOrdersPicker } from "@/components/routes/CloudOrdersPicker";
 import { optimizeRouteStopsAsync } from "@/lib/routeOptimizer";
 import { buildGoogleSummary } from "@/services/googleRouteOptimizer";
 import { fetchLegDistancesAndDurations } from "@/lib/routeLegs";
@@ -100,6 +101,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
   const [fuelAvgKml, setFuelAvgKml] = useState(10);
   const [pasteText, setPasteText] = useState("");
   const [stops, setStops] = useState<RouteStop[]>([]);
+  const [cloudPickerOpen, setCloudPickerOpen] = useState(false);
   // Saída/chegada específicas desta rota (opcionais) - null = base da unidade.
   const [startPoint, setStartPoint] = useState<RoutePoint | null>(null);
   const [endPoint, setEndPoint] = useState<RoutePoint | null>(null);
@@ -187,8 +189,22 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
   const handlePasteChange = useCallback(async (v: string) => {
     setPasteText(v);
     const parsed = parseRouteText(v);
-    setStops(parsed);
-    setStops(await tagStopsWithZipMismatch(parsed));
+    // As paradas escolhidas do GSPN (nuvem) ficam; a planilha colada troca só as que vieram dela.
+    setStops(prev => [...prev.filter(x => x.source === 'gspn'), ...parsed]);
+    const tagged = await tagStopsWithZipMismatch(parsed);
+    setStops(prev => [...prev.filter(x => x.source === 'gspn'), ...tagged]);
+  }, []);
+
+  // Adiciona OS escolhidas do GSPN (sem repetir as que já estão na rota) e confere o CEP delas.
+  const handleAddCloudStops = useCallback((added: RouteStop[]) => {
+    setStops(prev => {
+      const have = new Set(prev.map(x => String(x.serviceOrder).trim()));
+      return [...prev, ...added.filter(x => !have.has(String(x.serviceOrder).trim()))];
+    });
+    // Confere o CEP das novas (avisa quando o CEP é de outra cidade).
+    void tagStopsWithZipMismatch(added)
+      .then(tagged => setStops(prev => prev.map(x => (x.source === 'gspn' ? tagged.find(t => t.serviceOrder === x.serviceOrder) ?? x : x))))
+      .catch(console.error);
   }, []);
 
   const selectedTechnician = technicians.find(t => t.id === technicianId);
@@ -793,10 +809,14 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
                     </div>
 
                     <div className="space-y-1.5 flex flex-col">
-                      <Label>
-                        OSs da Planilha Samsung *
-                        {stops.length > 0 && <span className="ml-2 text-xs font-normal text-emerald-600">✓ {stops.length} OSs detectadas</span>}
-                      </Label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Label>
+                          OSs da Planilha Samsung ou do GSPN *
+                          {stops.length > 0 && <span className="ml-2 text-xs font-normal text-emerald-600">✓ {stops.length} OSs detectadas</span>}
+                        </Label>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setCloudPickerOpen(true)}>Buscar OS do GSPN (nuvem)</Button>
+                      </div>
+                      <CloudOrdersPicker open={cloudPickerOpen} onOpenChange={setCloudPickerOpen} existingOs={stops.map(x => x.serviceOrder)} onAdd={handleAddCloudStops} />
                       <Textarea
                         placeholder="Cole aqui o conteúdo da planilha Excel (Ctrl+A → Ctrl+C na planilha e cole aqui)..."
                         className="min-h-[180px] font-mono text-xs"

@@ -1,6 +1,7 @@
 // OS abertas que vêm do outro sistema (outro Supabase): telefone para contato e conferência com o SmartOS.
 // Só lógica pura (sem rede), para ser testada à parte.
 
+import type { RoutePart, RouteStop } from "./data";
 import type { SheetDef } from "./spreadsheetXml";
 
 /** Número da OS só com dígitos (o outro sistema e o SmartOS às vezes diferem em espaços/zeros à esquerda). */
@@ -53,6 +54,10 @@ export type OpenOrder = {
     engineer?: string;
     serviceType?: string;
     requestDate?: string;
+    /** Último agendamento da OS no GSPN (texto como vem lá: "2/12/26", "30/11/2026", "00/00/0000" = sem). */
+    appointmentDate?: string;
+    /** Data da 1ª visita no GSPN (mesmo formato). */
+    firstVisitDate?: string;
     phone?: string;
 };
 
@@ -105,4 +110,147 @@ export function reconciliationSheet(rows: ReconciledOrder[]): SheetDef {
             tone: SITUATION_TONE[r.situation],
         })),
     };
+}
+
+/** Quanto tempo o telefone guardado no SmartOS vale sem ir conferir no outro sistema (a rotina diária também atualiza). */
+export const CONTACT_FRESH_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** Telefone guardado ainda serve? OS já fechada lá não muda mais; as abertas valem por 2 dias. */
+export function isContactFresh(entry: { closed?: boolean; syncedAt: number }, now: number = Date.now()): boolean {
+    return !!entry.closed || now - entry.syncedAt < CONTACT_FRESH_MS;
+}
+
+/** OS que estavam abertas na cópia e já não aparecem entre as abertas do outro sistema: devem ser marcadas como fechadas. */
+export function osToClose(cachedOpen: string[], currentOpen: Iterable<string>): string[] {
+    const now = new Set(currentOpen);
+    return cachedOpen.filter(os => !now.has(os));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Datas do GSPN x datas das paradas nas rotas
+
+/** Data do GSPN ("dd/mm/aaaa" ou "d/m/aa", às vezes "00/00/0000" = sem data) como "aaaa-mm-dd". Inválida ou vazia = null. */
+export function parseGspnDate(text?: string | null): string | null {
+    const m = /(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(String(text ?? ""));
+    if (!m) return null;
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    const year = m[3].length <= 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    if (!day || !month || month > 12 || day > 31 || year < 2000) return null;
+    const d = new Date(Date.UTC(year, month - 1, day));
+    if (d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** "aaaa-mm-dd" -> "dd/mm/aaaa". */
+export const isoToBr = (iso?: string | null): string => (iso ? iso.split("-").reverse().join("/") : "");
+
+const dayNumber = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86400000);
+
+export type DateCheckStatus = "ok" | "diferente" | "sem_agendamento" | "sem_data_rota" | "fora_do_gspn";
+
+export const DATE_CHECK_LABEL: Record<DateCheckStatus, string> = {
+    ok: "Bate com o GSPN",
+    diferente: "Data diferente",
+    sem_agendamento: "Sem data no GSPN",
+    sem_data_rota: "Sem data na rota",
+    fora_do_gspn: "Não está aberta no GSPN",
+};
+
+export type StopForCheck = { os: string; routeName: string; routeDate?: string; technicianName?: string; stopDate?: string; city?: string; consumer?: string };
+
+export type DateCheckRow = StopForCheck & {
+    stopIso: string | null;
+    gspnIso: string | null;
+    /** Qual data do GSPN foi usada na comparação: o último agendamento; se não houver, a 1ª visita. */
+    gspnField: "agendamento" | "primeira_visita" | null;
+    appointment?: string;
+    firstVisit?: string;
+    gspnStatus?: string;
+    /** Dias de diferença (rota menos GSPN): positivo = a rota está depois do que está no GSPN. */
+    diffDays: number | null;
+    status: DateCheckStatus;
+};
+
+/**
+ * Confere a data de cada parada das rotas com o GSPN. Vale o último agendamento do GSPN; sem ele, a data da 1ª visita.
+ * "Sem data no GSPN" não é erro de data, mas mostra OS que está na rota e ainda não foi agendada lá.
+ */
+export function checkStopDates(stops: StopForCheck[], open: OpenOrder[]): { rows: DateCheckRow[]; counts: Record<DateCheckStatus, number> } {
+    const byOs = new Map(open.map(o => [normalizeOs(o.os), o]));
+    const counts: Record<DateCheckStatus, number> = { ok: 0, diferente: 0, sem_agendamento: 0, sem_data_rota: 0, fora_do_gspn: 0 };
+    const rows = stops.map((st): DateCheckRow => {
+        const g = byOs.get(normalizeOs(st.os));
+        const stopIso = parseGspnDate(st.stopDate);
+        const appIso = parseGspnDate(g?.appointmentDate);
+        const firstIso = parseGspnDate(g?.firstVisitDate);
+        const gspnIso = appIso ?? firstIso;
+        const gspnField = appIso ? "agendamento" : firstIso ? "primeira_visita" : null;
+        let status: DateCheckStatus;
+        if (!g) status = "fora_do_gspn";
+        else if (!gspnIso) status = "sem_agendamento";
+        else if (!stopIso) status = "sem_data_rota";
+        else status = stopIso === gspnIso ? "ok" : "diferente";
+        counts[status]++;
+        return {
+            ...st, stopIso, gspnIso, gspnField, appointment: g?.appointmentDate, firstVisit: g?.firstVisitDate, gspnStatus: g?.status,
+            diffDays: stopIso && gspnIso ? dayNumber(stopIso) - dayNumber(gspnIso) : null, status,
+        };
+    });
+    // Diferentes primeiro (maior diferença no topo), depois os sem data, e por último o que bate.
+    const rank: Record<DateCheckStatus, number> = { diferente: 0, sem_data_rota: 1, sem_agendamento: 2, fora_do_gspn: 3, ok: 4 };
+    rows.sort((a, b) => rank[a.status] - rank[b.status] || Math.abs(b.diffDays ?? 0) - Math.abs(a.diffDays ?? 0));
+    return { rows, counts };
+}
+
+const DATE_TONE = { ok: "green", diferente: "red", sem_agendamento: "amber", sem_data_rota: "amber", fora_do_gspn: "blue" } as const;
+
+export function dateCheckSheet(rows: DateCheckRow[]): SheetDef {
+    return {
+        name: "Datas rota x GSPN",
+        headers: ["OS", "Rota", "Técnico", "Data na rota", "Agendamento no GSPN", "1ª visita no GSPN", "Diferença (dias)", "Situação", "Status no GSPN", "Cliente", "Cidade"],
+        widths: [14, 24, 20, 14, 18, 16, 14, 24, 22, 28, 16],
+        rows: rows.map(r => ({
+            values: [r.os, r.routeName, r.technicianName ?? "", r.stopDate ?? "", r.appointment ?? "", r.firstVisit ?? "", r.diffDays ?? "", DATE_CHECK_LABEL[r.status], r.gspnStatus ?? "", r.consumer ?? "", r.city ?? ""],
+            tone: DATE_TONE[r.status],
+        })),
+    };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Roteirizar com as OS que já estão no GSPN (nuvem): linha da tabela do outro sistema -> parada da rota
+
+/** Linha da tabela asc_* do outro sistema como a rota espera (mesmos campos que a planilha colada preenche). */
+export function gspnRowToStop(row: Record<string, unknown>): RouteStop {
+    const text = (k: string) => String(row[k] ?? "").trim();
+    const parts: RoutePart[] = [];
+    for (let i = 1; i <= 10; i++) {
+        const n = String(i).padStart(2, "0");
+        const code = text(`parts_no${n}`);
+        if (!code || parts.some(p => p.code === code)) continue;
+        const qty = parseInt(text(`quantity${n}`), 10);
+        parts.push({ code, description: text(`parts_description_${n}`), quantity: !isNaN(qty) && qty > 0 ? qty : 1, trackingCode: "" });
+    }
+    // Data da visita: o último agendamento; sem ele, a 1ª visita (como "dd/mm/aaaa", o formato que a rota usa).
+    const visitIso = parseGspnDate(text("asc_last_appointment_date")) ?? parseGspnDate(text("col_1st_visit_date"));
+    return {
+        serviceOrder: text("service_order_no"),
+        ascJobNumber: text("asc_job_no"),
+        consumerName: text("nome_cliente"),
+        city: text("cidade"),
+        neighborhood: text("bairro"),
+        state: text("estado"),
+        zipCode: text("cep"),
+        model: text("model"),
+        turn: "",
+        tat: text("pending_aging_days"),
+        requestDate: text("request_date"),
+        firstVisitDate: isoToBr(visitIso),
+        ts: "",
+        warrantyType: text("in_out_warranty_flag"),
+        productType: text("service_product_description") || text("service_product_code"),
+        statusComment: text("status_comment"),
+        parts,
+        stopType: "padrao",
+    } as RouteStop;
 }
