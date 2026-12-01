@@ -391,6 +391,7 @@ export default function RoutesPage() {
                                                             blockedOrders={blockedOrders}
                                                             onBlock={handleBlock}
                                                             onUnblock={handleUnblock}
+                                                            showOsExtras
                                                         />
                                                     ))}
                                                 </div>
@@ -417,6 +418,7 @@ export default function RoutesPage() {
                                                                         routeCreatedAt={(route.createdAt as Date)}
                                                                         otherDelivery={getOtherDelivery(route, stop.serviceOrder)}
                                                                         visitTemplate={visitTemplate}
+                                                                        showOsExtras
                                                                     />
                                                                 </Collapsible>
                                                             ))}

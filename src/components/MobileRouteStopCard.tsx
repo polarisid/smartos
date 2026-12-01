@@ -18,6 +18,7 @@ import { stateToUF } from "@/lib/brStates";
 import { lentFromOrder, lentNotice } from "@/lib/partUsage";
 import type { OrderHistory } from "@/lib/deliveryHistory";
 import { OtherDeliveryNotice } from "@/components/routes/OtherDeliveryNotice";
+import { StopOsExtras } from "@/components/routes/StopOsExtras";
 
 const PART_DESCRIPTION_PREVIEW = 20;
 
@@ -53,7 +54,8 @@ export function MobileRouteStopCard({
     visitTemplate, 
     blockedOrders, 
     onBlock, 
-    onUnblock 
+    onUnblock,
+    showOsExtras = false,
 }: { 
     stop: RouteStop, 
     index: number, 
@@ -65,6 +67,8 @@ export function MobileRouteStopCard({
     blockedOrders: Record<string, string>,
     onBlock: (serviceOrder: string, reason: string) => void,
     onUnblock: (serviceOrder: string) => void,
+    /** Mostra, no menu expandido, os dados completos da OS, o relatório técnico e o orçamento do SmartOS (tela do técnico). */
+    showOsExtras?: boolean,
 }) {
     const { toast } = useToast();
     const router = useRouter();
@@ -336,6 +340,8 @@ export function MobileRouteStopCard({
                                 ))}
                             </div>
                         )}
+
+                        {showOsExtras && <StopOsExtras stop={stop} />}
 
                         <Button
                             size="sm"

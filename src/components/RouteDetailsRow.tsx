@@ -16,6 +16,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { lentFromOrder, lentNotice } from "@/lib/partUsage";
 import { extraPartsOf, sentBeforeOf, type OrderHistory } from "@/lib/deliveryHistory";
 import { OtherDeliveryNotice } from "@/components/routes/OtherDeliveryNotice";
+import { StopOsExtras } from "@/components/routes/StopOsExtras";
 
 export function RouteDetailsRow({ 
     stop, 
@@ -23,15 +24,18 @@ export function RouteDetailsRow({
     serviceOrders, 
     routeCreatedAt, 
     otherDelivery,
-    visitTemplate = '' 
-}: { 
+    visitTemplate = '',
+    showOsExtras = false
+}: {
     stop: RouteStop, 
     index: number, 
     serviceOrders: ServiceOrder[], 
     routeCreatedAt: Date,
     /** O que a OS já levou em outras rotas de entrega (peça já enviada / peça que só foi lá). */
     otherDelivery?: OrderHistory,
-    visitTemplate?: string
+    visitTemplate?: string,
+    /** Mostra os dados completos da OS, o relatório técnico e o orçamento do SmartOS (tela do técnico). */
+    showOsExtras?: boolean
 }) {
     const { toast } = useToast();
     const router = useRouter();
@@ -193,6 +197,7 @@ export function RouteDetailsRow({
                                 </p>
                             </div>
                             <OtherDeliveryNotice history={otherDelivery} parts={stop.parts || []} />
+                            {showOsExtras && <StopOsExtras stop={stop} />}
                             {isPending && (
                                 <div className="rounded-md bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-2 space-y-1">
                                     <p className="font-semibold text-xs text-red-700 dark:text-red-400 mb-1">Registro do Técnico (Pendência):</p>
