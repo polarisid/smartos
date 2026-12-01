@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ClipboardList, Download, ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OsContact } from "@/components/OsContact";
 import { OsQuotesCard } from "@/components/OsQuotesCard";
 import { technicalReportService } from "@/services/supabase/technicalReportService";
 import { REPORT_TYPE_LABELS } from "@/lib/reportSections";
@@ -41,6 +42,11 @@ export function StopOsExtras({ stop, className }: { stop: RouteStop; className?:
             </div>
           )}
         </dl>
+      </div>
+
+      <div className="rounded-md border bg-background/60 p-2.5 space-y-2">
+        <p className="font-bold text-[10px] uppercase text-muted-foreground">Contato do cliente</p>
+        <OsContact serviceOrder={stop.serviceOrder} />
       </div>
 
       <StopTechnicalReport serviceOrder={stop.serviceOrder} />

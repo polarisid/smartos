@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from 'crypto';
 import { subMonths } from 'date-fns';
 import { routeService } from '@/services/supabase/routeService';
 import { serviceOrderService } from '@/services/supabase/serviceOrderService';
+import { fetchPhonesByOs, isExternalConfigured, phoneFields, tableForUnidade } from '@/lib/externalOrdersServer';
 
 // Este endpoint não tem usuário logado (é consumido por outro sistema), então a
 // RLS do banco bloquearia tudo com a chave anônima. Ele lê com a service role
@@ -49,6 +50,31 @@ async function fetchAll(build: (from: number, to: number) => PromiseLike<{ data:
     if (!data || data.length < step) break;
   }
   return rows;
+}
+
+// Telefone do cliente, lido do outro sistema (tabela da assistência da unidade da OS). Soma "telefone" (o primeiro, formatado
+// ou o texto original) e "telefones" (todos, formatados) em cada alvo (OS lançada ou parada de rota). Sem a integração
+// configurada os campos não existem; se o outro sistema falhar, a API responde normal, só sem telefone (telefone: null).
+type PhoneTarget = { unidadeId?: string; number?: string; target: any };
+
+async function addPhones(admin: ReturnType<typeof getSupabaseAdmin>, items: PhoneTarget[]) {
+  if (!isExternalConfigured() || items.length === 0) return;
+  for (const i of items) { i.target.telefone = null; i.target.telefones = []; }
+  try {
+    const byUnidade = new Map<string, PhoneTarget[]>();
+    for (const i of items) {
+      if (!i.unidadeId || !i.number) continue;
+      byUnidade.set(i.unidadeId, [...(byUnidade.get(i.unidadeId) || []), i]);
+    }
+    for (const [unidadeId, list] of Array.from(byUnidade)) {
+      const table = await tableForUnidade(admin, unidadeId);
+      if (!table) continue;
+      const found = await fetchPhonesByOs(table, list.map(i => String(i.number)));
+      for (const i of list) Object.assign(i.target, phoneFields(found.get(String(i.number))));
+    }
+  } catch (error) {
+    console.error('Error fetching phones from the other system:', error);
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -140,6 +166,7 @@ export async function GET(req: NextRequest) {
         };
       });
 
+      await addPhones(admin, results.map(o => ({ unidadeId: o.unidadeId, number: o.serviceOrderNumber, target: o })));
       return NextResponse.json(results, { headers: CORS_HEADERS });
     }
 
@@ -216,6 +243,12 @@ export async function GET(req: NextRequest) {
         };
       });
 
+    // As listas finalizadas/pendentes/a_fazer reaproveitam os mesmos objetos de serviceOrders: preencher uma vez vale para todas.
+    // Também nas paradas (stops): a OS pode estar na rota sem atendimento lançado ainda.
+    await addPhones(admin, enrichedRoutes.flatMap(r => [
+      ...r.serviceOrders.map(o => ({ unidadeId: r.unidadeId, number: o.serviceOrderNumber, target: o })),
+      ...(r.stops || []).map(st => ({ unidadeId: r.unidadeId, number: st.serviceOrder, target: st })),
+    ]));
     return NextResponse.json(enrichedRoutes, { headers: CORS_HEADERS });
   } catch (error) {
     console.error('Error fetching service orders for API:', error);

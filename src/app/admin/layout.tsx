@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
 import { supabase } from "@/lib/supabase"
-import { LayoutGrid, Users as UsersIcon, Tag, LogOut, ClipboardCheck, Bookmark, History, Target, Route, ClipboardList, PackageSearch, FileMinus, Users, Truck, BarChart2, Activity, CalendarDays, Settings, Camera, Calculator, Loader2, Building2, KeyRound, Copy, Check, Shuffle, LifeBuoy, ListChecks, Car, FileCheck2, Receipt, Wallet, Package } from "lucide-react"
+import { LayoutGrid, Users as UsersIcon, Tag, LogOut, ClipboardCheck, Bookmark, History, Target, Route, ClipboardList, PackageSearch, FileMinus, Users, Truck, BarChart2, Activity, CalendarDays, Settings, Camera, Calculator, Loader2, Building2, KeyRound, Copy, Check, Shuffle, LifeBuoy, ListChecks, Car, FileCheck2, Receipt, Wallet, Package, PhoneCall } from "lucide-react"
 import { Logo } from "@/components/Logo"
 import { NewBadge } from "@/components/NewBadge"
 import { unidadeService, UNIDADES_CHANGED_EVENT } from "@/services/supabase/unidadeService"
@@ -226,6 +226,7 @@ const NAV_GROUPS = [
       { href: '/admin/service-orders', label: 'Ordens de Serviço', Icon: ClipboardCheck, tooltip: 'Ordens de Serviço' },
       { href: '/admin/encerramento', label: 'Encerramento de Ordens', Icon: FileCheck2, tooltip: 'Encerramento de Ordens: texto do técnico, peças usadas e rastreios' },
       { href: '/admin/atendimentos', label: 'Atendimentos', Icon: ListChecks, tooltip: 'Atendimentos: todas as OS em rotas, com TAT atual e projetado' },
+      { href: '/admin/conferencia-os', label: 'Conferência de OS', Icon: PhoneCall, tooltip: 'Conferência de OS: OS abertas no outro sistema (com telefone) cruzadas com rotas e atendimentos' },
       { href: '/admin/routes', label: 'Rotas', Icon: Route, tooltip: 'Rotas' },
       { href: '/admin/delivery-routes', label: 'Rotas de Entrega', Icon: Truck, tooltip: 'Rotas de Entrega: controle de peças e OS, com rotas filhas por dia' },
       { href: '/admin/planejamento', label: 'Planejamento', Icon: CalendarDays, tooltip: 'Planejamento de Rotas' },

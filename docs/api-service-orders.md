@@ -33,10 +33,24 @@ uma rota. Pode combinar com `?unidade=`. A resposta, nesse caso, é uma lista de
 curl -H "x-api-key: <CHAVE>" "https://smartos-olive.vercel.app/api/service-orders?os=4177124612"
 ```
 
-Cada item traz os dados da OS mais `status` (`Finalizada`, `Pendente` ou `Vai ser feita`), `technicianName`,
+Cada item traz os dados da OS mais `telefone`/`telefones` (ver abaixo), `status` (`Finalizada`, `Pendente` ou `Vai ser feita`), `technicianName`,
 `unidadeId`/`unidadeNome` e `routes`: as rotas ativas em que a OS aparece (`id`, `name`, `technicianName`,
 `plannedDate`, `departureDate`, `arrivalDate`). Lista vazia (`[]`) = OS não encontrada. A mesma OS pode existir em
 unidades diferentes: filtre por `unidade` para pegar só uma.
+
+## Telefone do cliente
+
+Quando o SmartOS está ligado ao outro sistema (onde ficam as OS abertas com telefone), cada OS e cada parada (`stops`)
+da resposta traz também:
+
+| Campo | Descrição |
+|---|---|
+| `telefone` | O primeiro telefone, formatado (ex.: `(79) 99999-0000`). Se o texto original não pôde ser entendido, vem como estava. `null` se a OS não tem telefone lá |
+| `telefones` | Lista com todos os telefones encontrados, formatados (vazia se não houver) |
+
+O telefone vem do outro sistema no momento da chamada, não do cadastro do SmartOS. Se esse sistema estiver fora do ar,
+a API responde normalmente, só com `telefone: null` e `telefones: []`. Sem a integração configurada no servidor, esses
+campos não aparecem. O telefone é dado pessoal do cliente: use só para o contato do atendimento e não o repasse.
 
 ## Exemplo
 
