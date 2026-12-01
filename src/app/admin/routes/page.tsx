@@ -3453,9 +3453,14 @@ ${rowsXml}  </Table>
                                     <p className="truncate text-sm font-semibold">{route.name}</p>
                                     <div className="mt-0.5 flex items-center gap-1.5"><RouteCodeTag route={route} />{route.isDraft && <span className="rounded border border-amber-300 bg-amber-50 px-1 text-[9px] font-bold uppercase text-amber-800">Rascunho</span>}</div>
                                 </div>
-                                <Button size="sm" variant="outline" className="shrink-0" onClick={() => { setIsRouteSearchOpen(false); handleOpenViewDialog(route); }}>
-                                    <Eye className="mr-1.5 h-3.5 w-3.5" /> Ver rota
-                                </Button>
+                                <div className="flex shrink-0 flex-col gap-1.5">
+                                    <Button size="sm" variant="outline" onClick={() => { setIsRouteSearchOpen(false); handleOpenViewDialog(route); }}>
+                                        <Eye className="mr-1.5 h-3.5 w-3.5" /> Ver rota
+                                    </Button>
+                                    <Button size="sm" variant="outline" onClick={() => { setIsRouteSearchOpen(false); handleOpenForm('edit', route); }} title={route.isDraft ? "Continuar o rascunho desta rota" : "Editar esta rota"}>
+                                        <Edit className="mr-1.5 h-3.5 w-3.5" /> {route.isDraft ? "Continuar" : "Editar"}
+                                    </Button>
+                                </div>
                             </div>
                         ))}
                         {deliverySearchMatches.length > 0 && (
@@ -3503,23 +3508,40 @@ ${rowsXml}  </Table>
                                             >
                                                 {status === 'completed' ? "Concluída" : status === 'pending' ? "Pendência" : "A fazer"}
                                             </Badge>
+                                            {stop.isReallocated && (
+                                                <Badge variant="outline" className="border-amber-300 bg-amber-50 px-1.5 py-0 text-[9px] text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-400">Realocada</Badge>
+                                            )}
                                         </p>
+                                        {stop.isReallocated && (
+                                            <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                                                Realocada{stop.reallocatedToRouteName ? " para " + stop.reallocatedToRouteName : " para outra rota"}: não será atendida nesta rota.
+                                            </p>
+                                        )}
                                         {(deliveryByOrder.get(stop.serviceOrder) || []).length > 0 && (
                                             <p className="mb-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
-                                                Também na rota de entrega: {(deliveryByOrder.get(stop.serviceOrder) || []).map(d => d.route.name).join(", ")}
+                                                Também na rota de entrega: {(deliveryByOrder.get(stop.serviceOrder) || []).map(d => d.route.name + (d.stop.isReallocated ? ` (realocada${d.stop.reallocatedToRouteName ? " para " + d.stop.reallocatedToRouteName : ""})` : "")).join(", ")}
                                             </p>
                                         )}
                                         <p className="text-xs text-muted-foreground truncate">{route.isDraft && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-[9px] font-bold uppercase text-amber-800">Rascunho</span>}{route.name} · {stop.city}</p>
                                         <p className="text-xs font-medium text-foreground/80">{plannedLabelOf(route, stop)}</p>
                                     </div>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="shrink-0"
-                                        onClick={() => { setIsRouteSearchOpen(false); handleOpenViewDialog(route); }}
-                                    >
-                                        <Eye className="mr-1.5 h-3.5 w-3.5" /> Ver rota
-                                    </Button>
+                                    <div className="flex shrink-0 flex-col gap-1.5">
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => { setIsRouteSearchOpen(false); handleOpenViewDialog(route); }}
+                                        >
+                                            <Eye className="mr-1.5 h-3.5 w-3.5" /> Ver rota
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => { setIsRouteSearchOpen(false); handleOpenForm('edit', route); }}
+                                            title={route.isDraft ? "Continuar o rascunho desta rota" : "Editar esta rota"}
+                                        >
+                                            <Edit className="mr-1.5 h-3.5 w-3.5" /> {route.isDraft ? "Continuar" : "Editar"}
+                                        </Button>
+                                    </div>
                                 </div>
                             ))
                         )}
