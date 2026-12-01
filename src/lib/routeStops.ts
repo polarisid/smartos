@@ -12,3 +12,25 @@ export function activeStops<T extends { isReallocated?: boolean }>(stops: T[] | 
 export function withoutReallocated<R extends { stops: RouteStop[] }>(route: R): R {
     return { ...route, stops: activeStops(route.stops) };
 }
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Esta parada pertence ao dia (aaaa-mm-dd) da lista de OS do Planejamento?
+ * Rota filha (criada a partir de uma rota de entrega) é atendida no dia da própria rota (ou no dia em que a OS foi
+ * programada nela): a data de visita do GSPN não vale, senão a OS aparece também no dia antigo, mesmo já realocada.
+ * As demais rotas seguem pela data de visita (rotas de vários dias, como as de interior, reúnem OS de dias diferentes).
+ */
+export function stopBelongsToDay(
+    route: { parentRouteId?: string | null },
+    stop: { plannedDay?: string; firstVisitDate?: string },
+    routeDay: Date | null | undefined,
+    dayIso: string,
+    visitMatches: (firstVisitDate: string) => boolean,
+): boolean {
+    if (route.parentRouteId) {
+        const planned = stop.plannedDay || (routeDay ? `${routeDay.getFullYear()}-${pad(routeDay.getMonth() + 1)}-${pad(routeDay.getDate())}` : "");
+        return planned === dayIso;
+    }
+    return visitMatches((stop.firstVisitDate || "").trim());
+}

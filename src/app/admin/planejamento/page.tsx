@@ -26,7 +26,7 @@ import { useAllRoutes, useTechnicians, useDrivers } from "@/hooks/queries";
 import { routeService } from "@/services/supabase/routeService";
 import { configService } from "@/services/supabase/configService";
 import { type Route, type RouteStop } from "@/lib/data";
-import { activeStops } from "@/lib/routeStops";
+import { activeStops, stopBelongsToDay } from "@/lib/routeStops";
 import { parseRouteText } from "@/lib/parseRouteText";
 import { optimizeRouteStops, optimizeRouteStopsAsync, describeOptimization } from "@/lib/routeOptimizer";
 import { optimizeRouteWithGeminiAI } from "@/services/aiRouteService";
@@ -1851,9 +1851,10 @@ export default function PlanejamentoPage() {
                     // Look across ALL week routes so multi-day interior routes are included
                     const stopsForDay: { routeName: string; stop: typeof activeAndDraftRoutesForWeek[0]['stops'][0] }[] = [];
                     activeAndDraftRoutesForWeek.forEach(r => {
+                      const routeDay = getRouteDate(r);
                       activeStops(r.stops).forEach(s => {
-                        const fvd = (s.firstVisitDate || '').trim();
-                        if (fvd === dayStr || fvd === dayStrAlt || fvd === format(day, 'dd/MM/yy')) {
+                        // Rota filha vale pelo dia dela; as outras pela data de visita (ver stopBelongsToDay).
+                        if (stopBelongsToDay(r, s, routeDay, dayStrAlt, fvd => fvd === dayStr || fvd === dayStrAlt || fvd === format(day, 'dd/MM/yy'))) {
                           stopsForDay.push({ routeName: r.name, stop: s });
                         }
                       });
