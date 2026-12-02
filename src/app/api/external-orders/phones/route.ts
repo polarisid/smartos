@@ -3,6 +3,7 @@ import { authenticate, unidadeFor } from '@/lib/serverAuth';
 import { getPhonesCached, isExternalConfigured, phoneFields, tableForUnidade } from '@/lib/externalOrdersServer';
 
 export const dynamic = 'force-dynamic';
+export const fetchCache = 'force-no-store'; // sem isto o Next guarda as leituras do banco (ver lib/noStoreFetch)
 
 // Telefone das OS (lido do outro sistema), para os botões de contato do app.
 // POST { osNumbers: string[], unidadeId?: string }  (unidadeId só vale para master)

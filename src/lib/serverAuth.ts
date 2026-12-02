@@ -3,6 +3,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
+import { noStoreFetch } from "./noStoreFetch";
 
 export type Caller = { userId: string; role: string; unidadeId: string | null };
 export type AuthResult = { ok: true; caller: Caller; admin: SupabaseClient } | { ok: false; status: number; error: string };
@@ -10,6 +11,7 @@ export type AuthResult = { ok: true; caller: Caller; admin: SupabaseClient } | {
 export function getSupabaseAdmin(): SupabaseClient {
     return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL || "", process.env.SUPABASE_SERVICE_ROLE_KEY || "", {
         auth: { autoRefreshToken: false, persistSession: false },
+        global: { fetch: noStoreFetch },
     });
 }
 

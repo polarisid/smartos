@@ -13,6 +13,7 @@ import { getPhonesCached, isExternalConfigured, phoneFields, tableForUnidade } f
 // as unidades.
 
 export const dynamic = 'force-dynamic';
+export const fetchCache = 'force-no-store';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',

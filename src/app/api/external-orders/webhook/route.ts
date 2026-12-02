@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/serverAuth';
 import { isExternalConfigured, syncUnidade } from '@/lib/externalOrdersServer';
 
 export const dynamic = 'force-dynamic';
+export const fetchCache = 'force-no-store'; // sem isto o Next guarda as leituras do banco (ver lib/noStoreFetch)
 export const maxDuration = 60;
 
 const sha256 = (v: string) => createHash('sha256').update(v).digest();

@@ -3,6 +3,7 @@ import { authenticate, unidadeFor } from '@/lib/serverAuth';
 import { fetchOpenOrders, fetchOpenStops, isExternalConfigured, persistOpenOrders, tableForUnidade } from '@/lib/externalOrdersServer';
 
 export const dynamic = 'force-dynamic';
+export const fetchCache = 'force-no-store'; // sem isto o Next guarda as leituras do banco (ver lib/noStoreFetch)
 
 // OS abertas no outro sistema (da assistência da unidade), para a conferência do admin.
 // GET ?unidadeId=...  (unidadeId só vale para master). Com ?stops=1 vem também, por número de OS, a parada pronta para montar rota.

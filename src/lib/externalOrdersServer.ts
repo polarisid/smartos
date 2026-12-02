@@ -5,6 +5,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { formatPhone, gspnParts, gspnRowToStop, isContactFresh, osToClose, parsePhones, serviceTypeFilter, type OpenOrder } from "./externalOrders";
 import type { RouteStop } from "./data";
+import { noStoreFetch } from "./noStoreFetch";
 
 export function isExternalConfigured(): boolean {
     return !!process.env.OTHER_SUPABASE_URL && !!process.env.OTHER_SUPABASE_SERVICE_KEY;
@@ -15,6 +16,7 @@ function other(): SupabaseClient {
     if (!cached) {
         cached = createClient(process.env.OTHER_SUPABASE_URL || "", process.env.OTHER_SUPABASE_SERVICE_KEY || "", {
             auth: { autoRefreshToken: false, persistSession: false },
+            global: { fetch: noStoreFetch },
         });
     }
     return cached;
