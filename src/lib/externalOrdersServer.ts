@@ -3,7 +3,7 @@
 // O código só faz SELECT, em colunas fixas, na tabela da assistência da unidade (unidades.asc_code).
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { formatPhone, gspnRowToStop, isContactFresh, osToClose, parsePhones, serviceTypeFilter, type OpenOrder } from "./externalOrders";
+import { formatPhone, gspnParts, gspnRowToStop, isContactFresh, osToClose, parsePhones, serviceTypeFilter, type OpenOrder } from "./externalOrders";
 import type { RouteStop } from "./data";
 
 export function isExternalConfigured(): boolean {
@@ -66,7 +66,8 @@ export function phoneFields(p?: ExternalPhone): { telefone: string | null; telef
     return { telefone: telefones[0] ?? p.raw, telefones };
 }
 
-const OPEN_COLUMNS = "id, service_order_no, status, reason, nome_cliente, cidade, bairro, model, pending_aging_days, engineer_name, service_type, request_date, asc_last_appointment_date, col_1st_visit_date, telefone";
+const PART_COLUMNS = Array.from({ length: 10 }, (_, i) => { const n = String(i + 1).padStart(2, "0"); return `parts_no${n}, quantity${n}, parts_description_${n}`; }).join(", ");
+const OPEN_COLUMNS = `id, service_order_no, status, reason, nome_cliente, cidade, bairro, model, pending_aging_days, engineer_name, service_type, request_date, asc_last_appointment_date, col_1st_visit_date, telefone, ${PART_COLUMNS}`;
 
 /** Todas as OS abertas (sem removido_em) da tabela, para a tela de conferência. Pagina até acabar (limite de segurança de 10 mil). */
 export async function fetchOpenOrders(table: string): Promise<OpenOrder[]> {
@@ -100,12 +101,12 @@ export async function fetchOpenOrders(table: string): Promise<OpenOrder[]> {
             requestDate: r.request_date ?? undefined,
             appointmentDate: r.asc_last_appointment_date ?? undefined,
             firstVisitDate: r.col_1st_visit_date ?? undefined,
+            parts: gspnParts(r),
             phone: r.telefone ?? undefined,
         };
     });
 }
 
-const PART_COLUMNS = Array.from({ length: 10 }, (_, i) => { const n = String(i + 1).padStart(2, "0"); return `parts_no${n}, quantity${n}, parts_description_${n}`; }).join(", ");
 const STOP_COLUMNS = `service_order_no, asc_job_no, nome_cliente, cidade, bairro, estado, cep, model, pending_aging_days, request_date, asc_last_appointment_date, col_1st_visit_date, in_out_warranty_flag, service_product_code, service_product_description, status_comment, ${PART_COLUMNS}`;
 
 /** As OS abertas já no formato de parada de rota (peças, data da visita...), para montar rota a partir do GSPN. Chave = número da OS. */

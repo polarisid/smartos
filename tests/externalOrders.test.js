@@ -52,7 +52,7 @@ test("planilha: uma linha por OS, telefone formatado, cor pela situação", () =
     const sheet = lib.reconciliationSheet(rows);
     assert.equal(sheet.rows.length, 1);
     assert.equal(sheet.rows[0].values.length, sheet.headers.length);
-    assert.equal(sheet.rows[0].values[7], "(79) 99999-0000");
+    assert.equal(sheet.rows[0].values[8], "(79) 99999-0000");
     assert.equal(sheet.rows[0].tone, "red");
 });
 
@@ -125,4 +125,50 @@ test("roteirizar da nuvem: linha do GSPN vira parada com peças e data da visita
 test("tipos de serviço excluídos (CI) saem do filtro e OS sem tipo continua valendo", () => {
     assert.deepEqual(lib.EXCLUDED_SERVICE_TYPES, ["CI"]);
     assert.equal(lib.serviceTypeFilter(), "service_type.is.null,service_type.not.in.(CI)");
+});
+
+test("peças do GSPN: sem repetir, com quantidade e texto para tela/planilha", () => {
+    const parts = lib.gspnParts({ parts_no01: "BN94-1", quantity01: "2", parts_description_01: "Placa", parts_no02: "BN94-1", parts_no03: "BN96-2", quantity03: "1", parts_no04: "" });
+    assert.deepEqual(parts, [{ code: "BN94-1", description: "Placa", quantity: 2 }, { code: "BN96-2", description: "", quantity: 1 }]);
+    assert.equal(lib.partsText(parts), "BN94-1 (x2), BN96-2");
+    assert.equal(lib.partsText(undefined), "");
+});
+
+test("filtros: tipo, status, sub-status (inclusive vazio) e peças", () => {
+    const o = (over) => ({ serviceType: "IH", status: "Pending", reason: "Parts In Transit (Samsung)", parts: [{ code: "BN94-1", description: "Placa principal" }], ...over });
+    assert.equal(lib.matchesOrderFilters({}, o()), true);
+    assert.equal(lib.matchesOrderFilters({ serviceType: "IH" }, o()), true);
+    assert.equal(lib.matchesOrderFilters({ serviceType: "RH" }, o()), false);
+    assert.equal(lib.matchesOrderFilters({ status: "Pending", reason: "Parts In Transit (Samsung)" }, o()), true);
+    assert.equal(lib.matchesOrderFilters({ reason: "FTF(Ready to go)" }, o()), false);
+    // sub-status vazio
+    assert.equal(lib.matchesOrderFilters({ reason: lib.NO_VALUE }, o({ reason: "" })), true);
+    assert.equal(lib.matchesOrderFilters({ reason: lib.NO_VALUE }, o({ reason: undefined })), true);
+    assert.equal(lib.matchesOrderFilters({ reason: lib.NO_VALUE }, o()), false);
+    // peças
+    assert.equal(lib.matchesOrderFilters({ parts: "with" }, o()), true);
+    assert.equal(lib.matchesOrderFilters({ parts: "with" }, o({ parts: [] })), false);
+    assert.equal(lib.matchesOrderFilters({ parts: "without" }, o({ parts: undefined })), true);
+    assert.equal(lib.matchesOrderFilters({ parts: "without" }, o()), false);
+    assert.equal(lib.matchesOrderFilters({ partText: "bn94" }, o()), true);
+    assert.equal(lib.matchesOrderFilters({ partText: " PLACA " }, o()), true);
+    assert.equal(lib.matchesOrderFilters({ partText: "xyz" }, o()), false);
+    assert.equal(lib.matchesOrderFilters({ partText: "bn94" }, o({ parts: [] })), false);
+});
+
+test("filtros: contagem por valor e quantos filtros estão ligados", () => {
+    assert.deepEqual(lib.facetCounts(["IH", "RH", "IH", undefined, "", "IH"]), [{ value: "IH", count: 3 }, { value: lib.NO_VALUE, count: 2 }, { value: "RH", count: 1 }]);
+    assert.equal(lib.activeFilterCount({}), 0);
+    assert.equal(lib.activeFilterCount({ serviceType: "IH", parts: "with", partText: "  " }), 2);
+});
+
+test("conferência de datas leva tipo, sub-status e peças da OS para os filtros", () => {
+    const open = [{ os: "1", appointmentDate: "2/12/26", serviceType: "IH", reason: "FTF(Ready to go)", status: "Pending", parts: [{ code: "BN94-1" }] }];
+    const { rows } = lib.checkStopDates([{ os: "1", routeName: "R", stopDate: "2/12/26" }], open);
+    assert.equal(rows[0].serviceType, "IH");
+    assert.equal(rows[0].reason, "FTF(Ready to go)");
+    assert.equal(rows[0].parts[0].code, "BN94-1");
+    const sheet = lib.dateCheckSheet(rows);
+    assert.equal(sheet.rows[0].values.length, sheet.headers.length);
+    assert.equal(sheet.rows[0].values[11], "BN94-1");
 });

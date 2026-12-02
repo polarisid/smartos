@@ -67,8 +67,12 @@ export type OpenOrder = {
     appointmentDate?: string;
     /** Data da 1ª visita no GSPN (mesmo formato). */
     firstVisitDate?: string;
+    /** Peças da OS no GSPN (até 10). */
+    parts?: OrderPart[];
     phone?: string;
 };
+
+export type OrderPart = { code: string; description?: string; quantity?: number };
 
 export type Situation = "sem_rota" | "em_rota" | "lancada";
 
@@ -109,12 +113,12 @@ const SITUATION_TONE = { sem_rota: "red", em_rota: "blue", lancada: "amber" } as
 export function reconciliationSheet(rows: ReconciledOrder[]): SheetDef {
     return {
         name: "OS abertas",
-        headers: ["OS", "Situação no SmartOS", "Rota", "Status no outro sistema", "Motivo", "Dias pendente", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Técnico lá"],
-        widths: [14, 24, 22, 22, 24, 12, 28, 18, 16, 18, 20, 22],
+        headers: ["OS", "Situação no SmartOS", "Rota", "Tipo de serviço", "Status no outro sistema", "Sub-status", "Dias pendente", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Peças", "Técnico lá"],
+        widths: [14, 24, 22, 12, 22, 26, 12, 28, 18, 16, 18, 20, 30, 22],
         rows: rows.map(r => ({
             values: [
-                r.os, SITUATION_LABEL[r.situation], r.routeName ?? "", r.status ?? "", r.reason ?? "", r.agingDays ?? "",
-                r.customer ?? "", parsePhones(r.phone).map(formatPhone).join(" / ") || (r.phone ?? ""), r.city ?? "", r.neighborhood ?? "", r.model ?? "", r.engineer ?? "",
+                r.os, SITUATION_LABEL[r.situation], r.routeName ?? "", r.serviceType ?? "", r.status ?? "", r.reason ?? "", r.agingDays ?? "",
+                r.customer ?? "", parsePhones(r.phone).map(formatPhone).join(" / ") || (r.phone ?? ""), r.city ?? "", r.neighborhood ?? "", r.model ?? "", partsText(r.parts), r.engineer ?? "",
             ],
             tone: SITUATION_TONE[r.situation],
         })),
@@ -176,6 +180,10 @@ export type DateCheckRow = StopForCheck & {
     appointment?: string;
     firstVisit?: string;
     gspnStatus?: string;
+    /** Tipo de serviço, sub-status e peças da OS no GSPN (para filtrar). */
+    serviceType?: string;
+    reason?: string;
+    parts?: OrderPart[];
     /** Dias de diferença (rota menos GSPN): positivo = a rota está depois do que está no GSPN. */
     diffDays: number | null;
     status: DateCheckStatus;
@@ -202,7 +210,7 @@ export function checkStopDates(stops: StopForCheck[], open: OpenOrder[]): { rows
         else status = stopIso === gspnIso ? "ok" : "diferente";
         counts[status]++;
         return {
-            ...st, stopIso, gspnIso, gspnField, appointment: g?.appointmentDate, firstVisit: g?.firstVisitDate, gspnStatus: g?.status,
+            ...st, stopIso, gspnIso, gspnField, appointment: g?.appointmentDate, firstVisit: g?.firstVisitDate, gspnStatus: g?.status, serviceType: g?.serviceType, reason: g?.reason, parts: g?.parts,
             diffDays: stopIso && gspnIso ? dayNumber(stopIso) - dayNumber(gspnIso) : null, status,
         };
     });
@@ -217,10 +225,10 @@ const DATE_TONE = { ok: "green", diferente: "red", sem_agendamento: "amber", sem
 export function dateCheckSheet(rows: DateCheckRow[]): SheetDef {
     return {
         name: "Datas rota x GSPN",
-        headers: ["OS", "Rota", "Técnico", "Data na rota", "Agendamento no GSPN", "1ª visita no GSPN", "Diferença (dias)", "Situação", "Status no GSPN", "Cliente", "Cidade"],
-        widths: [14, 24, 20, 14, 18, 16, 14, 24, 22, 28, 16],
+        headers: ["OS", "Rota", "Técnico", "Data na rota", "Agendamento no GSPN", "1ª visita no GSPN", "Diferença (dias)", "Situação", "Tipo de serviço", "Status no GSPN", "Sub-status", "Peças", "Cliente", "Cidade"],
+        widths: [14, 24, 20, 14, 18, 16, 14, 24, 12, 22, 26, 30, 28, 16],
         rows: rows.map(r => ({
-            values: [r.os, r.routeName, r.technicianName ?? "", r.stopDate ?? "", r.appointment ?? "", r.firstVisit ?? "", r.diffDays ?? "", DATE_CHECK_LABEL[r.status], r.gspnStatus ?? "", r.consumer ?? "", r.city ?? ""],
+            values: [r.os, r.routeName, r.technicianName ?? "", r.stopDate ?? "", r.appointment ?? "", r.firstVisit ?? "", r.diffDays ?? "", DATE_CHECK_LABEL[r.status], r.serviceType ?? "", r.gspnStatus ?? "", r.reason ?? "", partsText(r.parts), r.consumer ?? "", r.city ?? ""],
             tone: DATE_TONE[r.status],
         })),
     };
@@ -229,17 +237,24 @@ export function dateCheckSheet(rows: DateCheckRow[]): SheetDef {
 // ---------------------------------------------------------------------------------------------------------------------
 // Roteirizar com as OS que já estão no GSPN (nuvem): linha da tabela do outro sistema -> parada da rota
 
-/** Linha da tabela asc_* do outro sistema como a rota espera (mesmos campos que a planilha colada preenche). */
-export function gspnRowToStop(row: Record<string, unknown>): RouteStop {
+/** Peças de uma linha da tabela asc_* (colunas parts_no01..10), sem repetir o código. */
+export function gspnParts(row: Record<string, unknown>): OrderPart[] {
     const text = (k: string) => String(row[k] ?? "").trim();
-    const parts: RoutePart[] = [];
+    const parts: OrderPart[] = [];
     for (let i = 1; i <= 10; i++) {
         const n = String(i).padStart(2, "0");
         const code = text(`parts_no${n}`);
         if (!code || parts.some(p => p.code === code)) continue;
         const qty = parseInt(text(`quantity${n}`), 10);
-        parts.push({ code, description: text(`parts_description_${n}`), quantity: !isNaN(qty) && qty > 0 ? qty : 1, trackingCode: "" });
+        parts.push({ code, description: text(`parts_description_${n}`), quantity: !isNaN(qty) && qty > 0 ? qty : 1 });
     }
+    return parts;
+}
+
+/** Linha da tabela asc_* do outro sistema como a rota espera (mesmos campos que a planilha colada preenche). */
+export function gspnRowToStop(row: Record<string, unknown>): RouteStop {
+    const text = (k: string) => String(row[k] ?? "").trim();
+    const parts: RoutePart[] = gspnParts(row).map(p => ({ code: p.code, description: p.description ?? "", quantity: p.quantity ?? 1, trackingCode: "" }));
     // Data da visita: o último agendamento; sem ele, a 1ª visita (como "dd/mm/aaaa", o formato que a rota usa).
     const visitIso = parseGspnDate(text("asc_last_appointment_date")) ?? parseGspnDate(text("col_1st_visit_date"));
     return {
@@ -262,4 +277,59 @@ export function gspnRowToStop(row: Record<string, unknown>): RouteStop {
         parts,
         stopType: "padrao",
     } as RouteStop;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Filtros da Conferência: tipo de serviço, status, sub-status (motivo) e peças
+
+/** Valor especial dos filtros para "campo vazio" (ex.: OS sem sub-status). */
+export const NO_VALUE = "__none";
+
+export type OrderFilters = {
+    serviceType?: string;
+    status?: string;
+    /** Sub-status (coluna "reason" do GSPN). */
+    reason?: string;
+    /** "with" = só OS que têm peças; "without" = só as sem peças. */
+    parts?: "with" | "without";
+    /** Código ou descrição de peça (parte do texto, sem diferenciar maiúscula). */
+    partText?: string;
+};
+
+export type FilterFields = { serviceType?: string; status?: string; reason?: string; parts?: OrderPart[] };
+
+/** "BN94-1234A (x2)" de cada peça, separado por vírgula, para planilha e tela. */
+export function partsText(parts?: OrderPart[]): string {
+    return (parts ?? []).map(p => (p.quantity && p.quantity > 1 ? `${p.code} (x${p.quantity})` : p.code)).join(", ");
+}
+
+const same = (wanted: string | undefined, actual: string | undefined): boolean => {
+    if (!wanted) return true;
+    const a = (actual ?? "").trim();
+    return wanted === NO_VALUE ? a === "" : a === wanted;
+};
+
+export function matchesOrderFilters(f: OrderFilters, o: FilterFields): boolean {
+    if (!same(f.serviceType, o.serviceType) || !same(f.status, o.status) || !same(f.reason, o.reason)) return false;
+    const n = o.parts?.length ?? 0;
+    if (f.parts === "with" && n === 0) return false;
+    if (f.parts === "without" && n > 0) return false;
+    const q = (f.partText ?? "").trim().toLowerCase();
+    if (q && !(o.parts ?? []).some(p => p.code.toLowerCase().includes(q) || (p.description ?? "").toLowerCase().includes(q))) return false;
+    return true;
+}
+
+/** Valores distintos de um campo com a quantidade de OS de cada um (maior primeiro; vazio vira NO_VALUE). */
+export function facetCounts(values: Array<string | undefined>): { value: string; count: number }[] {
+    const map = new Map<string, number>();
+    for (const v of values) {
+        const k = (v ?? "").trim() || NO_VALUE;
+        map.set(k, (map.get(k) ?? 0) + 1);
+    }
+    return Array.from(map, ([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+}
+
+/** Quantos filtros estão ligados (para o botão "Limpar filtros"). */
+export function activeFilterCount(f: OrderFilters): number {
+    return [f.serviceType, f.status, f.reason, f.parts, (f.partText ?? "").trim()].filter(Boolean).length;
 }
