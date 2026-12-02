@@ -172,3 +172,43 @@ test("conferência de datas leva tipo, sub-status e peças da OS para os filtros
     assert.equal(sheet.rows[0].values.length, sheet.headers.length);
     assert.equal(sheet.rows[0].values[11], "BN94-1");
 });
+
+test("atraso: data da visita no GSPN já passou e a OS segue aberta", () => {
+    const now = new Date(2026, 11, 2, 10, 0); // 02/12/2026
+    assert.equal(lib.localTodayIso(now), "2026-12-02");
+    assert.equal(lib.lateDaysOf("2026-11-30", "2026-12-02"), 2);
+    assert.equal(lib.lateDaysOf("2026-12-02", "2026-12-02"), 0);
+    assert.equal(lib.lateDaysOf("2026-12-09", "2026-12-02"), 0);
+    assert.equal(lib.lateDaysOf(null, "2026-12-02"), null);
+    assert.equal(lib.gspnVisitIso({ appointmentDate: "00/00/0000", firstVisitDate: "5/11/26" }), "2026-11-05");
+
+    const open = [
+        { os: "1", appointmentDate: "28/11/2026", agingDays: 5 },
+        { os: "2", appointmentDate: "9/12/26" },
+        { os: "3" },
+    ];
+    const rec = lib.reconcileOrders(open, [], new Map(), now);
+    const byOs = Object.fromEntries(rec.rows.map(r => [r.os, r.lateDays]));
+    assert.deepEqual(byOs, { 1: 4, 2: 0, 3: null });
+
+    // datas das rotas: usa a data do GSPN; sem ela, a da rota; OS fora do GSPN não é "atrasada"
+    const { rows } = lib.checkStopDates([
+        { os: "1", routeName: "R", stopDate: "05/12/2026" },
+        { os: "2", routeName: "R", stopDate: "01/12/2026" },
+        { os: "3", routeName: "R", stopDate: "30/11/2026" },
+        { os: "9", routeName: "R", stopDate: "01/11/2026" },
+    ], open, now);
+    const late = Object.fromEntries(rows.map(r => [r.os, r.lateDays]));
+    assert.deepEqual(late, { 1: 4, 2: 0, 3: 2, 9: null });
+});
+
+test("ordenar por coluna: números, textos, vazios no fim e ciclo do clique", () => {
+    const rows = [{ id: "a", n: 5, t: "Beta" }, { id: "b", n: null, t: "alfa" }, { id: "c", n: 2, t: "" }, { id: "d", n: 9, t: "Casa 10" }, { id: "e", n: 7, t: "Casa 2" }];
+    assert.deepEqual(lib.sortBy(rows, r => r.n, "asc").map(r => r.id), ["c", "a", "e", "d", "b"]);
+    assert.deepEqual(lib.sortBy(rows, r => r.n, "desc").map(r => r.id), ["d", "e", "a", "c", "b"]);
+    assert.deepEqual(lib.sortBy(rows, r => r.t, "asc").map(r => r.id), ["b", "a", "e", "d", "c"]); // alfa, Beta, Casa 2, Casa 10, vazio
+    assert.equal(lib.nextSort(null, "x").dir, "asc");
+    assert.equal(lib.nextSort({ key: "x", dir: "asc" }, "x").dir, "desc");
+    assert.equal(lib.nextSort({ key: "x", dir: "desc" }, "x"), null);
+    assert.deepEqual(lib.nextSort({ key: "x", dir: "desc" }, "y"), { key: "y", dir: "asc" });
+});

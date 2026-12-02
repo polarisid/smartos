@@ -82,7 +82,8 @@ export const SITUATION_LABEL: Record<Situation, string> = {
     lancada: "Atendimento lançado",
 };
 
-export type ReconciledOrder = OpenOrder & { situation: Situation; routeName?: string };
+/** visitIso = data da visita no GSPN (último agendamento; sem ele, a 1ª visita). lateDays = dias de atraso (data já passou e a OS segue aberta); 0 = em dia; null = sem data. */
+export type ReconciledOrder = OpenOrder & { situation: Situation; routeName?: string; visitIso: string | null; lateDays: number | null };
 
 /**
  * Cruza as OS abertas no outro sistema com o SmartOS. Atendimento lançado vale mais que rota
@@ -93,7 +94,9 @@ export function reconcileOrders(
     open: OpenOrder[],
     launched: Iterable<string>,
     inRoute: Map<string, string>,
+    now: Date = new Date(),
 ): { rows: ReconciledOrder[]; counts: Record<Situation, number> } {
+    const today = localTodayIso(now);
     const done = new Set(Array.from(launched, normalizeOs));
     const routes = new Map(Array.from(inRoute, ([k, v]) => [normalizeOs(k), v]));
     const counts: Record<Situation, number> = { sem_rota: 0, em_rota: 0, lancada: 0 };
@@ -101,7 +104,8 @@ export function reconcileOrders(
         const key = normalizeOs(o.os);
         const situation: Situation = done.has(key) ? "lancada" : routes.has(key) ? "em_rota" : "sem_rota";
         counts[situation]++;
-        return { ...o, situation, routeName: routes.get(key) };
+        const visitIso = gspnVisitIso(o);
+        return { ...o, situation, routeName: routes.get(key), visitIso, lateDays: lateDaysOf(visitIso, today) };
     });
     // Mais antigas primeiro dentro de cada situação (mais dias pendentes no topo).
     rows.sort((a, b) => (b.agingDays ?? -1) - (a.agingDays ?? -1));
@@ -113,12 +117,12 @@ const SITUATION_TONE = { sem_rota: "red", em_rota: "blue", lancada: "amber" } as
 export function reconciliationSheet(rows: ReconciledOrder[]): SheetDef {
     return {
         name: "OS abertas",
-        headers: ["OS", "Situação no SmartOS", "Rota", "Tipo de serviço", "Status no outro sistema", "Sub-status", "Dias pendente", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Peças", "Técnico lá"],
-        widths: [14, 24, 22, 12, 22, 26, 12, 28, 18, 16, 18, 20, 30, 22],
+        headers: ["OS", "Situação no SmartOS", "Rota", "Tipo de serviço", "Status no outro sistema", "Sub-status", "Dias pendente", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Peças", "Técnico lá", "Agendamento (GSPN)", "Atraso (dias)"],
+        widths: [14, 24, 22, 12, 22, 26, 12, 28, 18, 16, 18, 20, 30, 22, 18, 12],
         rows: rows.map(r => ({
             values: [
                 r.os, SITUATION_LABEL[r.situation], r.routeName ?? "", r.serviceType ?? "", r.status ?? "", r.reason ?? "", r.agingDays ?? "",
-                r.customer ?? "", parsePhones(r.phone).map(formatPhone).join(" / ") || (r.phone ?? ""), r.city ?? "", r.neighborhood ?? "", r.model ?? "", partsText(r.parts), r.engineer ?? "",
+                r.customer ?? "", parsePhones(r.phone).map(formatPhone).join(" / ") || (r.phone ?? ""), r.city ?? "", r.neighborhood ?? "", r.model ?? "", partsText(r.parts), r.engineer ?? "", isoToBr(r.visitIso), r.lateDays ? r.lateDays : "",
             ],
             tone: SITUATION_TONE[r.situation],
         })),
@@ -155,6 +159,23 @@ export function parseGspnDate(text?: string | null): string | null {
     return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
+/** Hoje (data local do aparelho) como "aaaa-mm-dd". */
+export function localTodayIso(now: Date = new Date()): string {
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** Data da visita no GSPN: o último agendamento; sem ele, a 1ª visita. */
+export function gspnVisitIso(o: { appointmentDate?: string; firstVisitDate?: string }): string | null {
+    return parseGspnDate(o.appointmentDate) ?? parseGspnDate(o.firstVisitDate);
+}
+
+/** Dias de atraso da data em relação a hoje: 0 se é hoje ou futura, null se não há data. */
+export function lateDaysOf(iso: string | null | undefined, todayIso: string): number | null {
+    if (!iso) return null;
+    const diff = dayNumber(todayIso) - dayNumber(iso);
+    return diff > 0 ? diff : 0;
+}
+
 /** "aaaa-mm-dd" -> "dd/mm/aaaa". */
 export const isoToBr = (iso?: string | null): string => (iso ? iso.split("-").reverse().join("/") : "");
 
@@ -175,6 +196,10 @@ export type StopForCheck = { os: string; routeName: string; routeDate?: string; 
 export type DateCheckRow = StopForCheck & {
     stopIso: string | null;
     gspnIso: string | null;
+    /** Dias de atraso: a data da visita (a do GSPN; sem ela, a da rota) já passou e a OS segue aberta no GSPN. 0 = em dia; null = sem data ou fora do GSPN. */
+    lateDays: number | null;
+    /** Data da 1ª visita no GSPN (aaaa-mm-dd), para ordenar. */
+    firstIso: string | null;
     /** Qual data do GSPN foi usada na comparação: o último agendamento; se não houver, a 1ª visita. */
     gspnField: "agendamento" | "primeira_visita" | null;
     appointment?: string;
@@ -193,7 +218,8 @@ export type DateCheckRow = StopForCheck & {
  * Confere a data de cada parada das rotas com o GSPN. Vale o último agendamento do GSPN; sem ele, a data da 1ª visita.
  * "Sem data no GSPN" não é erro de data, mas mostra OS que está na rota e ainda não foi agendada lá.
  */
-export function checkStopDates(stops: StopForCheck[], open: OpenOrder[]): { rows: DateCheckRow[]; counts: Record<DateCheckStatus, number> } {
+export function checkStopDates(stops: StopForCheck[], open: OpenOrder[], now: Date = new Date()): { rows: DateCheckRow[]; counts: Record<DateCheckStatus, number> } {
+    const today = localTodayIso(now);
     const byOs = new Map(open.map(o => [normalizeOs(o.os), o]));
     const counts: Record<DateCheckStatus, number> = { ok: 0, diferente: 0, sem_agendamento: 0, sem_data_rota: 0, fora_do_gspn: 0 };
     const rows = stops.map((st): DateCheckRow => {
@@ -212,6 +238,7 @@ export function checkStopDates(stops: StopForCheck[], open: OpenOrder[]): { rows
         return {
             ...st, stopIso, gspnIso, gspnField, appointment: g?.appointmentDate, firstVisit: g?.firstVisitDate, gspnStatus: g?.status, serviceType: g?.serviceType, reason: g?.reason, parts: g?.parts,
             diffDays: stopIso && gspnIso ? dayNumber(stopIso) - dayNumber(gspnIso) : null, status,
+            firstIso, lateDays: g ? lateDaysOf(gspnIso ?? stopIso, today) : null,
         };
     });
     // Diferentes primeiro (maior diferença no topo), depois os sem data, e por último o que bate.
@@ -225,10 +252,10 @@ const DATE_TONE = { ok: "green", diferente: "red", sem_agendamento: "amber", sem
 export function dateCheckSheet(rows: DateCheckRow[]): SheetDef {
     return {
         name: "Datas rota x GSPN",
-        headers: ["OS", "Rota", "Técnico", "Data na rota", "Agendamento no GSPN", "1ª visita no GSPN", "Diferença (dias)", "Situação", "Tipo de serviço", "Status no GSPN", "Sub-status", "Peças", "Cliente", "Cidade"],
-        widths: [14, 24, 20, 14, 18, 16, 14, 24, 12, 22, 26, 30, 28, 16],
+        headers: ["OS", "Rota", "Técnico", "Data na rota", "Agendamento no GSPN", "1ª visita no GSPN", "Diferença (dias)", "Situação", "Tipo de serviço", "Status no GSPN", "Sub-status", "Peças", "Cliente", "Cidade", "Atraso (dias)"],
+        widths: [14, 24, 20, 14, 18, 16, 14, 24, 12, 22, 26, 30, 28, 16, 12],
         rows: rows.map(r => ({
-            values: [r.os, r.routeName, r.technicianName ?? "", r.stopDate ?? "", r.appointment ?? "", r.firstVisit ?? "", r.diffDays ?? "", DATE_CHECK_LABEL[r.status], r.serviceType ?? "", r.gspnStatus ?? "", r.reason ?? "", partsText(r.parts), r.consumer ?? "", r.city ?? ""],
+            values: [r.os, r.routeName, r.technicianName ?? "", r.stopDate ?? "", r.appointment ?? "", r.firstVisit ?? "", r.diffDays ?? "", DATE_CHECK_LABEL[r.status], r.serviceType ?? "", r.gspnStatus ?? "", r.reason ?? "", partsText(r.parts), r.consumer ?? "", r.city ?? "", r.lateDays ? r.lateDays : ""],
             tone: DATE_TONE[r.status],
         })),
     };
@@ -332,4 +359,32 @@ export function facetCounts(values: Array<string | undefined>): { value: string;
 /** Quantos filtros estão ligados (para o botão "Limpar filtros"). */
 export function activeFilterCount(f: OrderFilters): number {
     return [f.serviceType, f.status, f.reason, f.parts, (f.partText ?? "").trim()].filter(Boolean).length;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Ordenação por coluna
+
+export type SortDir = "asc" | "desc";
+
+/** Ordena por um valor (texto ou número). Vazio vai sempre para o fim, nos dois sentidos. Estável. */
+export function sortBy<T>(rows: T[], get: (row: T) => string | number | null | undefined, dir: SortDir): T[] {
+    const sign = dir === "asc" ? 1 : -1;
+    return rows
+        .map((row, i) => ({ row, i, v: get(row) }))
+        .sort((a, b) => {
+            const ae = a.v === null || a.v === undefined || a.v === "";
+            const be = b.v === null || b.v === undefined || b.v === "";
+            if (ae || be) return ae && be ? a.i - b.i : ae ? 1 : -1;
+            const c = typeof a.v === "number" && typeof b.v === "number"
+                ? a.v - b.v
+                : String(a.v).localeCompare(String(b.v), "pt-BR", { numeric: true, sensitivity: "base" });
+            return c !== 0 ? sign * c : a.i - b.i;
+        })
+        .map(x => x.row);
+}
+
+/** Clique no cabeçalho: sem ordem -> crescente -> decrescente -> sem ordem. */
+export function nextSort<K extends string>(current: { key: K; dir: SortDir } | null, key: K): { key: K; dir: SortDir } | null {
+    if (!current || current.key !== key) return { key, dir: "asc" };
+    return current.dir === "asc" ? { key, dir: "desc" } : null;
 }

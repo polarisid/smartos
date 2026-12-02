@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
-import { useActiveRoutes } from "@/hooks/queries";
+import { useActiveRoutes, useDraftRoutes } from "@/hooks/queries";
 import { reconcileOrders } from "@/lib/externalOrders";
 import { externalOrderService } from "@/services/externalOrderService";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
@@ -37,14 +37,23 @@ export function useOpenOrders(opts?: { withStops?: boolean }) {
   });
   const launched = launchedQuery.data ?? [];
 
+  // Rotas ativas e também as em rascunho: a OS que já está num rascunho não está "solta" (aparece como "Em rota", com "(rascunho)").
   const routesQuery = useActiveRoutes();
-  const routes = routesQuery.data ?? [];
+  const draftsQuery = useDraftRoutes();
+  const routes = useMemo(() => {
+    const active = routesQuery.data ?? [];
+    const seen = new Set(active.map(r => r.id));
+    return [...active, ...(draftsQuery.data ?? []).filter(r => !seen.has(r.id))];
+  }, [routesQuery.data, draftsQuery.data]);
 
   const inRoute = useMemo(() => {
     const m = new Map<string, string>();
-    for (const r of routes) {
-      if (r.isDraft || r.isCanceled || r.kind === "delivery") continue;
-      for (const s of r.stops || []) if (s.serviceOrder && !m.has(s.serviceOrder)) m.set(s.serviceOrder, r.name);
+    // Rotas ativas primeiro: se a OS está numa ativa e num rascunho, vale a ativa.
+    const ordered = [...routes.filter(r => !r.isDraft), ...routes.filter(r => r.isDraft)];
+    for (const r of ordered) {
+      if (r.isCanceled || r.kind === "delivery") continue;
+      const label = r.isDraft ? `${r.name} (rascunho)` : r.name;
+      for (const s of r.stops || []) if (s.serviceOrder && !m.has(s.serviceOrder)) m.set(s.serviceOrder, label);
     }
     return m;
   }, [routes]);

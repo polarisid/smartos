@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { format } from "date-fns";
-import { AlertTriangle, FileSpreadsheet, FilterX, Loader2, MessageCircle, Phone, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet, FilterX, Loader2, MessageCircle, Phone, RefreshCw, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,14 +13,27 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useOpenOrders } from "@/hooks/useOpenOrders";
 import {
-  DATE_CHECK_LABEL, NO_VALUE, SITUATION_LABEL, activeFilterCount, checkStopDates, dateCheckSheet, facetCounts, formatPhone, isMobile, matchesOrderFilters, parsePhones, partsText, reconciliationSheet, telHref, whatsappHref,
-  type DateCheckRow, type DateCheckStatus, type OrderFilters, type OrderPart, type ReconciledOrder, type Situation, type StopForCheck,
+  DATE_CHECK_LABEL, NO_VALUE, SITUATION_LABEL, activeFilterCount, checkStopDates, dateCheckSheet, facetCounts, formatPhone, isMobile, isoToBr, matchesOrderFilters, nextSort, parsePhones, partsText, reconciliationSheet, sortBy, telHref, whatsappHref,
+  type DateCheckRow, type DateCheckStatus, type OrderFilters, type OrderPart, type ReconciledOrder, type Situation, type SortDir, type StopForCheck,
 } from "@/lib/externalOrders";
 import { downloadSpreadsheet } from "@/lib/spreadsheetXml";
+import { cn } from "@/lib/utils";
 import { ExternalOrderError } from "@/services/externalOrderService";
 
 const ALL = "all";
 const PAGE = 200;
+type SortState = { key: string; dir: SortDir } | null;
+const SITUATION_RANK: Record<Situation, number> = { sem_rota: 0, em_rota: 1, lancada: 2 };
+const DATE_RANK: Record<DateCheckStatus, number> = { diferente: 0, sem_data_rota: 1, sem_agendamento: 2, fora_do_gspn: 3, ok: 4 };
+const OPEN_SORT: Record<string, (r: ReconciledOrder) => string | number | null | undefined> = {
+  os: r => r.os, situacao: r => SITUATION_RANK[r.situation], status: r => r.status, agendamento: r => r.visitIso, dias: r => r.agingDays,
+  cliente: r => r.customer, local: r => r.city, pecas: r => r.parts?.length ?? 0,
+};
+const DATE_SORT: Record<string, (r: DateCheckRow) => string | number | null | undefined> = {
+  os: r => r.os, rota: r => r.routeName, dataRota: r => r.stopIso, agendamento: r => r.gspnIso, primeira: r => r.firstIso,
+  diferenca: r => (r.diffDays == null ? null : Math.abs(r.diffDays)), situacao: r => DATE_RANK[r.status], atraso: r => r.lateDays, pecas: r => r.parts?.length ?? 0,
+};
+
 const SITUATION_BADGE: Record<Situation, string> = {
   sem_rota: "bg-red-600/15 text-red-700 hover:bg-red-600/15 dark:text-red-400",
   em_rota: "bg-sky-500/15 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300",
@@ -38,6 +51,8 @@ export default function ConferenciaOsPage() {
   const [situation, setSituation] = useState<Situation | typeof ALL>("sem_rota");
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE);
+  const [onlyLate, setOnlyLate] = useState(false);
+  const [sortOpen, setSortOpen] = useState<SortState>(null);
 
   // Filtros do GSPN, valem para as duas abas: tipo de serviço, status, sub-status e peças.
   const [filters, setFilters] = useState<OrderFilters>({});
@@ -57,11 +72,14 @@ export default function ConferenciaOsPage() {
     const digits = q.replace(/\D/g, "");
     return rowsF.filter(r => {
       if (situation !== ALL && r.situation !== situation) return false;
+      if (onlyLate && !(r.lateDays && r.lateDays > 0)) return false;
       if (!q) return true;
       if ([r.os, r.customer, r.city, r.neighborhood, r.model, r.routeName].some(v => (v || "").toLowerCase().includes(q))) return true;
       return digits.length >= 4 && (r.phone || "").replace(/\D/g, "").includes(digits);
     });
-  }, [rowsF, situation, search]);
+  }, [rowsF, situation, search, onlyLate]);
+  const sortedVisible = useMemo(() => (sortOpen && OPEN_SORT[sortOpen.key] ? sortBy(visible, OPEN_SORT[sortOpen.key], sortOpen.dir) : visible), [visible, sortOpen]);
+  const lateCount = useMemo(() => rowsF.filter(r => (r.lateDays ?? 0) > 0).length, [rowsF]);
 
   const exportSheet = () => {
     if (visible.length === 0) {
@@ -78,13 +96,15 @@ export default function ConferenciaOsPage() {
   const [dateStatus, setDateStatus] = useState<DateCheckStatus | typeof ALL>("diferente");
   const [dateSearch, setDateSearch] = useState("");
   const [dateLimit, setDateLimit] = useState(PAGE);
+  const [dateOnlyLate, setDateOnlyLate] = useState(false);
+  const [sortDate, setSortDate] = useState<SortState>(null);
   const stopsToCheck = useMemo<StopForCheck[]>(() => {
     const out: StopForCheck[] = [];
     for (const r of routes) {
-      if (r.isDraft || r.isCanceled || r.kind === "delivery") continue;
+      if (r.isCanceled || r.kind === "delivery") continue;
       for (const st of r.stops || []) {
         if (!st.serviceOrder) continue;
-        out.push({ os: st.serviceOrder, routeName: r.name, technicianName: r.technicianName, stopDate: st.firstVisitDate, city: st.city, consumer: st.consumerName });
+        out.push({ os: st.serviceOrder, routeName: r.isDraft ? `${r.name} (rascunho)` : r.name, technicianName: r.technicianName, stopDate: st.firstVisitDate, city: st.city, consumer: st.consumerName });
       }
     }
     return out;
@@ -104,9 +124,12 @@ export default function ConferenciaOsPage() {
     const q = dateSearch.trim().toLowerCase();
     return dateRowsF.filter(r => {
       if (dateStatus !== ALL && r.status !== dateStatus) return false;
+      if (dateOnlyLate && !(r.lateDays && r.lateDays > 0)) return false;
       return !q || [r.os, r.routeName, r.technicianName, r.consumer, r.city].some(v => (v || "").toLowerCase().includes(q));
     });
-  }, [dateRowsF, dateStatus, dateSearch]);
+  }, [dateRowsF, dateStatus, dateSearch, dateOnlyLate]);
+  const sortedDate = useMemo(() => (sortDate && DATE_SORT[sortDate.key] ? sortBy(dateVisible, DATE_SORT[sortDate.key], sortDate.dir) : dateVisible), [dateVisible, sortDate]);
+  const dateLateCount = useMemo(() => dateRowsF.filter(r => (r.lateDays ?? 0) > 0).length, [dateRowsF]);
   const exportDates = () => {
     if (dateVisible.length === 0) {
       toast({ variant: "destructive", title: "Nada para exportar", description: "Ajuste os filtros." });
@@ -183,12 +206,13 @@ export default function ConferenciaOsPage() {
           </TabsList>
 
           <TabsContent value="abertas" className="mt-4 flex flex-col gap-6">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             {[
               { label: "Abertas no outro sistema", value: rowsF.length, cls: "" },
               { label: SITUATION_LABEL.sem_rota, value: countsF.sem_rota, cls: countsF.sem_rota > 0 ? "text-red-600" : "" },
               { label: SITUATION_LABEL.em_rota, value: countsF.em_rota, cls: "" },
               { label: SITUATION_LABEL.lancada, value: countsF.lancada, cls: "text-amber-700 dark:text-amber-400" },
+              { label: "Atrasadas (visita vencida)", value: lateCount, cls: lateCount > 0 ? "text-red-600" : "" },
             ].map(k => (
               <Card key={k.label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{k.label}</p><p className={`text-2xl font-bold ${k.cls}`}>{isLoading ? "…" : k.value}</p></CardContent></Card>
             ))}
@@ -210,6 +234,9 @@ export default function ConferenciaOsPage() {
                     {(Object.keys(SITUATION_LABEL) as Situation[]).map(s => <SelectItem key={s} value={s}>{SITUATION_LABEL[s]}</SelectItem>)}
                   </SelectContent>
                 </Select>
+                <Button variant={onlyLate ? "default" : "outline"} onClick={() => { setOnlyLate(v => !v); setLimit(PAGE); }} title="OS cuja data de visita no GSPN já passou e que seguem abertas">
+                  Só atrasadas ({lateCount})
+                </Button>
                 <div className="relative min-w-[200px] flex-1">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                   <Input className="pl-8" placeholder="Buscar OS, cliente, telefone, cidade..." value={search} onChange={e => { setSearch(e.target.value); setLimit(PAGE); }} />
@@ -225,12 +252,19 @@ export default function ConferenciaOsPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>OS</TableHead><TableHead>No SmartOS</TableHead><TableHead>Status lá</TableHead>
-                        <TableHead className="text-right">Dias</TableHead><TableHead>Cliente</TableHead><TableHead>Contato</TableHead><TableHead>Local / modelo</TableHead><TableHead>Peças</TableHead>
+                        <SortHead label="OS" k="os" sort={sortOpen} onSort={k => setSortOpen(nextSort(sortOpen, k))} />
+                        <SortHead label="No SmartOS" k="situacao" sort={sortOpen} onSort={k => setSortOpen(nextSort(sortOpen, k))} />
+                        <SortHead label="Status lá" k="status" sort={sortOpen} onSort={k => setSortOpen(nextSort(sortOpen, k))} />
+                        <SortHead label="Agendamento" k="agendamento" sort={sortOpen} onSort={k => setSortOpen(nextSort(sortOpen, k))} />
+                        <SortHead label="Dias" k="dias" right sort={sortOpen} onSort={k => setSortOpen(nextSort(sortOpen, k))} />
+                        <SortHead label="Cliente" k="cliente" sort={sortOpen} onSort={k => setSortOpen(nextSort(sortOpen, k))} />
+                        <TableHead>Contato</TableHead>
+                        <SortHead label="Local / modelo" k="local" sort={sortOpen} onSort={k => setSortOpen(nextSort(sortOpen, k))} />
+                        <SortHead label="Peças" k="pecas" sort={sortOpen} onSort={k => setSortOpen(nextSort(sortOpen, k))} />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {visible.slice(0, limit).map(r => <OrderRow key={r.os} r={r} />)}
+                      {sortedVisible.slice(0, limit).map(r => <OrderRow key={r.os} r={r} />)}
                     </TableBody>
                   </Table>
                   {visible.length > limit && (
@@ -243,7 +277,8 @@ export default function ConferenciaOsPage() {
           </TabsContent>
 
           <TabsContent value="datas" className="mt-4 flex flex-col gap-6">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+              <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Atrasadas (visita vencida)</p><p className={`text-2xl font-bold ${dateLateCount > 0 ? "text-red-600" : ""}`}>{isLoading ? "…" : dateLateCount}</p></CardContent></Card>
               {(Object.keys(DATE_CHECK_LABEL) as DateCheckStatus[]).map(k => (
                 <Card key={k}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{DATE_CHECK_LABEL[k]}</p><p className={`text-2xl font-bold ${k === "diferente" && dateCountsF[k] > 0 ? "text-red-600" : ""}`}>{isLoading ? "…" : dateCountsF[k]}</p></CardContent></Card>
               ))}
@@ -263,6 +298,9 @@ export default function ConferenciaOsPage() {
                       {(Object.keys(DATE_CHECK_LABEL) as DateCheckStatus[]).map(k => <SelectItem key={k} value={k}>{DATE_CHECK_LABEL[k]}</SelectItem>)}
                     </SelectContent>
                   </Select>
+                  <Button variant={dateOnlyLate ? "default" : "outline"} onClick={() => { setDateOnlyLate(v => !v); setDateLimit(PAGE); }} title="Paradas cuja data de visita (a do GSPN; sem ela, a da rota) já passou e que seguem abertas no GSPN">
+                    Só atrasadas ({dateLateCount})
+                  </Button>
                   <div className="relative min-w-[200px] flex-1">
                     <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input className="pl-8" placeholder="Buscar OS, rota, técnico, cliente..." value={dateSearch} onChange={e => { setDateSearch(e.target.value); setDateLimit(PAGE); }} />
@@ -278,12 +316,19 @@ export default function ConferenciaOsPage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>OS</TableHead><TableHead>Rota</TableHead><TableHead>Data na rota</TableHead>
-                          <TableHead>GSPN: agendamento</TableHead><TableHead>GSPN: 1ª visita</TableHead><TableHead className="text-right">Diferença</TableHead><TableHead>Situação</TableHead><TableHead>Peças</TableHead>
+                          <SortHead label="OS" k="os" sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
+                          <SortHead label="Rota" k="rota" sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
+                          <SortHead label="Data na rota" k="dataRota" sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
+                          <SortHead label="GSPN: agendamento" k="agendamento" sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
+                          <SortHead label="GSPN: 1ª visita" k="primeira" sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
+                          <SortHead label="Diferença" k="diferenca" right sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
+                          <SortHead label="Situação" k="situacao" sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
+                          <SortHead label="Atraso" k="atraso" sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
+                          <SortHead label="Peças" k="pecas" sort={sortDate} onSort={k => setSortDate(nextSort(sortDate, k))} />
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {dateVisible.slice(0, dateLimit).map((r, i) => <DateRow key={`${r.os}-${r.routeName}-${i}`} r={r} />)}
+                        {sortedDate.slice(0, dateLimit).map((r, i) => <DateRow key={`${r.os}-${r.routeName}-${i}`} r={r} />)}
                       </TableBody>
                     </Table>
                     {dateVisible.length > dateLimit && (
@@ -321,6 +366,7 @@ function DateRow({ r }: { r: DateCheckRow }) {
       <TableCell className={`whitespace-nowrap ${r.gspnField === "primeira_visita" ? "font-semibold" : "text-muted-foreground"}`}>{gspnShow(r.firstVisit)}</TableCell>
       <TableCell className="whitespace-nowrap text-right">{r.diffDays == null ? "—" : r.diffDays === 0 ? "0" : `${r.diffDays > 0 ? "+" : ""}${r.diffDays} dia(s)`}</TableCell>
       <TableCell><Badge className={DATE_BADGE[r.status]}>{DATE_CHECK_LABEL[r.status]}</Badge>{r.gspnStatus && <span className="mt-1 block text-xs text-muted-foreground">{r.gspnStatus}{r.reason ? ` · ${r.reason}` : ""}</span>}</TableCell>
+      <TableCell className="whitespace-nowrap text-sm">{r.lateDays ? <LateBadge days={r.lateDays} /> : <span className="text-muted-foreground">—</span>}</TableCell>
       <PartsCell parts={r.parts} />
     </TableRow>
   );
@@ -336,6 +382,7 @@ function OrderRow({ r }: { r: ReconciledOrder }) {
         {r.routeName && <span className="mt-1 block text-xs text-muted-foreground">{r.routeName}</span>}
       </TableCell>
       <TableCell className="text-sm">{r.status || "—"}{r.reason && <span className="block text-xs text-muted-foreground">{r.reason}</span>}</TableCell>
+      <TableCell className="whitespace-nowrap text-sm">{r.visitIso ? isoToBr(r.visitIso) : <span className="text-muted-foreground">—</span>}<LateBadge days={r.lateDays} /></TableCell>
       <TableCell className="text-right">{r.agingDays ?? "—"}</TableCell>
       <TableCell className="max-w-[14rem] whitespace-normal text-sm">{r.customer || "—"}</TableCell>
       <TableCell className="whitespace-nowrap text-sm">
@@ -376,4 +423,21 @@ function PartsCell({ parts }: { parts?: OrderPart[] }) {
       {parts.length > shown.length && <span className="block font-sans text-muted-foreground">+{parts.length - shown.length} peça(s)</span>}
     </TableCell>
   );
+}
+
+function SortHead({ label, k, sort, onSort, right }: { label: string; k: string; sort: SortState; onSort: (k: string) => void; right?: boolean }) {
+  const active = sort?.key === k;
+  return (
+    <TableHead className={right ? "text-right" : undefined} aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" onClick={() => onSort(k)} title="Clique para ordenar" className={cn("inline-flex items-center gap-1 hover:text-foreground", right && "flex-row-reverse", active && "font-semibold text-foreground")}>
+        {label}
+        {active ? (sort!.dir === "asc" ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />) : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+      </button>
+    </TableHead>
+  );
+}
+
+function LateBadge({ days }: { days: number | null }) {
+  if (!days || days <= 0) return null;
+  return <span className="mt-1 block"><Badge className="bg-red-600/15 text-red-700 hover:bg-red-600/15 dark:text-red-400">Atrasada {days} dia(s)</Badge></span>;
 }
