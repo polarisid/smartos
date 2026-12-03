@@ -65,3 +65,35 @@ test("categorias: contagem sem diferenciar maiúscula, 'Sem categoria' por últi
     assert.equal(lib.sameCategory("Coleta", undefined), false);
     assert.equal(lib.cleanCategory("  Troca   RMA  "), "Troca RMA");
 });
+
+test("lembretes da rota: mesma cidade (sem acento/UF) ou OS na rota; concluídos e realocadas ficam de fora", () => {
+    const lib2 = require("./loadTs").loadTs("src/lib/routeReminders.ts");
+    assert.equal(lib2.normalizeCity("  São  Luís - MA "), "sao luis");
+    assert.equal(lib2.normalizeCity("Recife/PE"), "recife");
+    assert.equal(lib2.normalizeCity("Jaboatão dos Guararapes"), "jaboatao dos guararapes");
+    const at = new Date("2026-11-01T10:00:00Z");
+    const rem = (over) => ({ id: "x", createdAt: at, title: "t", ...over });
+    const reminders = [
+        rem({ id: "cidade", city: "RECIFE", dueDate: "2026-12-10" }),
+        rem({ id: "urgente", city: "Olinda - PE", dueDate: "2026-12-03" }),
+        rem({ id: "os", city: "Petrolina", osNumber: "4177000001" }),
+        rem({ id: "outra", city: "Caruaru" }),
+        rem({ id: "feito", city: "Recife", doneAt: at }),
+        rem({ id: "realocada", city: "Garanhuns" }),
+        rem({ id: "semcidade" }),
+    ];
+    const stops = [
+        { serviceOrder: "4177000001", city: "Recife" },
+        { serviceOrder: "4177000002", city: "recife " },
+        { serviceOrder: "4177000003", city: "Olinda" },
+        { serviceOrder: "4177000004", city: "Garanhuns", isReallocated: true },
+    ];
+    const out = lib2.remindersForStops(reminders, stops);
+    assert.deepEqual(out.map(m => m.reminder.id), ["urgente", "cidade", "os"]);
+    assert.deepEqual(out.find(m => m.reminder.id === "cidade").cityOrders, ["4177000001", "4177000002"]);
+    assert.equal(out.find(m => m.reminder.id === "cidade").osInRoute, false);
+    const byOs = out.find(m => m.reminder.id === "os");
+    assert.equal(byOs.osInRoute, true);
+    assert.deepEqual(byOs.cityOrders, []);
+    assert.deepEqual(lib2.remindersForStops(reminders, []), []);
+});

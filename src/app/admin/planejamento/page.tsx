@@ -26,7 +26,7 @@ import { useAllRoutes, useTechnicians, useDrivers } from "@/hooks/queries";
 import { routeService } from "@/services/supabase/routeService";
 import { configService } from "@/services/supabase/configService";
 import { type Route, type RouteStop } from "@/lib/data";
-import { activeStops, stopBelongsToDay } from "@/lib/routeStops";
+import { activeStops, reallocationTargets, stopBelongsToDay, wasReallocatedInto } from "@/lib/routeStops";
 import { parseRouteText } from "@/lib/parseRouteText";
 import { optimizeRouteStops, optimizeRouteStopsAsync, describeOptimization } from "@/lib/routeOptimizer";
 import { optimizeRouteWithGeminiAI } from "@/services/aiRouteService";
@@ -40,6 +40,7 @@ import {
 import { RouteCreationWizard } from "@/components/routes/RouteCreationWizard";
 import { cn } from "@/lib/utils";
 import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice";
+import { RouteRemindersNotice } from "@/components/routes/RouteRemindersNotice";
 import { buildOpenRouteIndex } from "@/lib/duplicateOrders";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar as CalendarComp } from "@/components/ui/calendar";
@@ -1846,15 +1847,16 @@ export default function PlanejamentoPage() {
 
                   {/* Expanded day OS panel — filtered by 1st Visit Date */}
                   {isDayExpanded && (() => {
-                    const dayStr = format(day, 'dd/MM/yyyy');
-                    const dayStrAlt = format(day, 'yyyy-MM-dd');
+                    const dayIso = format(day, 'yyyy-MM-dd');
+                    // De onde cada OS saiu por realocação (procura em todas as rotas, não só nas da semana).
+                    const targets = reallocationTargets(allRoutes);
                     // Look across ALL week routes so multi-day interior routes are included
                     const stopsForDay: { routeName: string; stop: typeof activeAndDraftRoutesForWeek[0]['stops'][0] }[] = [];
                     activeAndDraftRoutesForWeek.forEach(r => {
                       const routeDay = getRouteDate(r);
                       activeStops(r.stops).forEach(s => {
-                        // Rota filha vale pelo dia dela; as outras pela data de visita (ver stopBelongsToDay).
-                        if (stopBelongsToDay(r, s, routeDay, dayStrAlt, fvd => fvd === dayStr || fvd === dayStrAlt || fvd === format(day, 'dd/MM/yy'))) {
+                        // Rota filha e OS realocada valem pelos dias da rota atual; as outras pela data de visita (ver stopBelongsToDay).
+                        if (stopBelongsToDay(r, s, routeDay, dayIso, wasReallocatedInto(targets, r.name, s.serviceOrder))) {
                           stopsForDay.push({ routeName: r.name, stop: s });
                         }
                       });
@@ -2323,6 +2325,7 @@ export default function PlanejamentoPage() {
                 onChange={e => handleEditTextChange(e.target.value)}
               />
               <DuplicateOrdersNotice stops={editParsedPreview} excludeRouteId={editingRoute?.id} />
+              <RouteRemindersNotice stops={editParsedPreview} />
               {editParsedPreview.length > 0 && (
                 <div className="rounded-lg border border-blue-200 bg-blue-50/50 dark:border-blue-900 dark:bg-blue-955/20 p-2">
                   <div className="flex items-center justify-between mb-1.5">

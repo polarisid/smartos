@@ -125,3 +125,36 @@ export function sortReminders<T extends Pick<RouteReminder, "dueDate" | "created
         return ad < bd ? -1 : ad > bd ? 1 : a.createdAt.getTime() - b.createdAt.getTime();
     });
 }
+
+/** Cidade comparável: sem acento, minúscula, sem o "- UF" do fim e sem espaços sobrando. */
+export const normalizeCity = (city?: string | null): string =>
+    (city || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s*[-/]\s*[a-z]{2}\s*$/, "").replace(/\s+/g, " ").trim();
+
+export type StopReminderMatch<T> = {
+    reminder: T;
+    /** A OS do lembrete é uma das paradas da rota. */
+    osInRoute: boolean;
+    /** Números das OS da rota que ficam na mesma cidade do lembrete. */
+    cityOrders: string[];
+};
+
+/**
+ * Lembretes em aberto que interessam a uma rota: a cidade do lembrete é a de algum atendimento da rota (paradas realocadas
+ * não contam) ou a própria OS do lembrete está nela. Na ordem dos lembretes (prazo mais próximo primeiro).
+ */
+export function remindersForStops<T extends Pick<RouteReminder, "city" | "osNumber" | "doneAt" | "dueDate" | "createdAt">>(
+    reminders: T[],
+    stops: { serviceOrder?: string; city?: string; isReallocated?: boolean }[],
+): StopReminderMatch<T>[] {
+    const active = stops.filter(s => !s.isReallocated);
+    const osSet = new Set(active.map(s => normalizeOs(s.serviceOrder)).filter(Boolean));
+    const byCity = new Map<string, string[]>();
+    for (const s of active) {
+        const key = normalizeCity(s.city);
+        if (!key || !s.serviceOrder) continue;
+        byCity.set(key, [...(byCity.get(key) || []), s.serviceOrder]);
+    }
+    return sortReminders(reminders.filter(r => !r.doneAt))
+        .map(r => ({ reminder: r, osInRoute: !!normalizeOs(r.osNumber) && osSet.has(normalizeOs(r.osNumber)), cityOrders: byCity.get(normalizeCity(r.city)) ?? [] }))
+        .filter(m => m.osInRoute || m.cityOrders.length > 0);
+}

@@ -46,6 +46,7 @@ import { reconstructRouteText } from "@/lib/routeText";
 import { RouteCodeTag } from "@/components/routes/RouteCodeTag";
 import { RoutesListView } from "@/components/routes/RoutesListView";
 import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice";
+import { RouteRemindersNotice } from "@/components/routes/RouteRemindersNotice";
 import { formatLegTempo, copyRouteEmailToClipboard } from "@/lib/emailExport";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -1478,6 +1479,7 @@ function RouteForm({
                             rows={16}
                         />
                         <DuplicateOrdersNotice stops={parsedStops} excludeRouteId={initialData?.id} />
+                        <RouteRemindersNotice stops={parsedStops} />
                         <p className="text-xs text-muted-foreground">
                             O cabeçalho da planilha deve ser incluído no texto.
                         </p>

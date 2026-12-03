@@ -1,4 +1,5 @@
 import type { RouteStop } from "@/lib/data";
+import { parseGspnDate } from "./externalOrders";
 
 /**
  * Paradas que ainda valem na rota. A OS realocada para outra rota continua gravada na rota de origem (histórico e
@@ -14,23 +15,54 @@ export function withoutReallocated<R extends { stops: RouteStop[] }>(route: R): 
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
+const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+/** Data de visita gravada na parada ("dd/mm/aaaa", "d/m/aa" ou "aaaa-mm-dd") como "aaaa-mm-dd"; "" se não houver. */
+function visitIso(text?: string): string {
+    const t = String(text ?? "").trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+    return parseGspnDate(t) ?? "";
+}
+
+/** OS (número) -> nomes das rotas para onde ela foi realocada, juntando as marcas de todas as rotas. */
+export function reallocationTargets(
+    routes: { stops?: { serviceOrder?: string; isReallocated?: boolean; reallocatedToRouteName?: string }[] }[],
+): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    for (const r of routes) {
+        for (const s of r.stops || []) {
+            if (!s.isReallocated || !s.serviceOrder || !s.reallocatedToRouteName) continue;
+            out.set(s.serviceOrder, [...(out.get(s.serviceOrder) || []), s.reallocatedToRouteName]);
+        }
+    }
+    return out;
+}
+
+/** A OS chegou nesta rota por realocação? (a marca pode trazer o motivo depois do nome: "Rota (motivo)") */
+export function wasReallocatedInto(targets: Map<string, string[]>, routeName: string, serviceOrder: string): boolean {
+    return (targets.get(serviceOrder) || []).some(t => t === routeName || t.startsWith(routeName + " ("));
+}
 
 /**
  * Esta parada pertence ao dia (aaaa-mm-dd) da lista de OS do Planejamento?
- * Rota filha (criada a partir de uma rota de entrega) é atendida no dia da própria rota (ou no dia em que a OS foi
- * programada nela): a data de visita do GSPN não vale, senão a OS aparece também no dia antigo, mesmo já realocada.
- * As demais rotas seguem pela data de visita (rotas de vários dias, como as de interior, reúnem OS de dias diferentes).
+ * Rota comum segue a data de visita (rotas de vários dias, como as de interior, reúnem OS de dias diferentes).
+ * Rota filha (criada a partir de uma rota de entrega) e OS que chegou por realocação valem pelos dias DA ROTA onde
+ * estão agora: o dia programado e a data de visita só contam se caírem entre a saída e a chegada dela. A OS realocada
+ * leva junto as datas antigas, e sem isto ela continuaria aparecendo no dia de onde saiu.
  */
 export function stopBelongsToDay(
-    route: { parentRouteId?: string | null },
+    route: { parentRouteId?: string | null; arrivalDate?: Date | string | null },
     stop: { plannedDay?: string; firstVisitDate?: string },
     routeDay: Date | null | undefined,
     dayIso: string,
-    visitMatches: (firstVisitDate: string) => boolean,
+    reallocatedIn = false,
 ): boolean {
-    if (route.parentRouteId) {
-        const planned = stop.plannedDay || (routeDay ? `${routeDay.getFullYear()}-${pad(routeDay.getMonth() + 1)}-${pad(routeDay.getDate())}` : "");
-        return planned === dayIso;
-    }
-    return visitMatches((stop.firstVisitDate || "").trim());
+    const visit = visitIso(stop.firstVisitDate);
+    if (!route.parentRouteId && !reallocatedIn) return visit === dayIso;
+    if (!routeDay) return false;
+    const first = isoOf(routeDay);
+    const arrival = route.arrivalDate ? new Date(route.arrivalDate) : null;
+    const last = arrival && !isNaN(arrival.getTime()) && isoOf(arrival) > first ? isoOf(arrival) : first;
+    const own = [stop.plannedDay, visit].find(d => !!d && d >= first && d <= last);
+    return (own || first) === dayIso;
 }

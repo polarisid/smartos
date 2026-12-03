@@ -2,26 +2,47 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadTs } = require("./loadTs");
 
-const { stopBelongsToDay, activeStops } = loadTs("src/lib/routeStops.ts");
+const { stopBelongsToDay, activeStops, reallocationTargets, wasReallocatedInto } = loadTs("src/lib/routeStops.ts");
 
 test("paradas realocadas não contam", () => {
     assert.deepEqual(activeStops([{ id: 1 }, { id: 2, isReallocated: true }]).map(s => s.id), [1]);
     assert.deepEqual(activeStops(undefined), []);
 });
 
-test("lista de OS do dia: rota filha vale pelo dia dela, as demais pela data de visita", () => {
-    const visit1201 = f => f === "01/12/2026";
-    const child = { parentRouteId: "p1" };
-    const normal = {};
-    const stopFvd1201 = { firstVisitDate: "01/12/2026" };
-    // rota filha do dia 05/12 com OS de visita 01/12: NÃO aparece no dia 01/12, aparece no dia 05/12
-    assert.equal(stopBelongsToDay(child, stopFvd1201, new Date(2026, 11, 5), "2026-12-01", visit1201), false);
-    assert.equal(stopBelongsToDay(child, stopFvd1201, new Date(2026, 11, 5), "2026-12-05", visit1201), true);
-    // dia programado na própria parada manda mais que a data da rota
-    assert.equal(stopBelongsToDay(child, { ...stopFvd1201, plannedDay: "2026-12-02" }, new Date(2026, 11, 5), "2026-12-02", visit1201), true);
-    // rota comum: segue a data de visita (rotas de vários dias)
-    assert.equal(stopBelongsToDay(normal, stopFvd1201, new Date(2026, 11, 5), "2026-12-01", visit1201), true);
-    assert.equal(stopBelongsToDay(normal, { firstVisitDate: "02/12/2026" }, new Date(2026, 11, 1), "2026-12-01", visit1201), false);
-    // rota filha sem data nenhuma não entra em dia nenhum
-    assert.equal(stopBelongsToDay(child, stopFvd1201, null, "2026-12-01", visit1201), false);
+test("lista de OS do dia: rota comum segue a data de visita", () => {
+    assert.equal(stopBelongsToDay({}, { firstVisitDate: "01/12/2026" }, new Date(2026, 11, 5), "2026-12-01"), true);
+    assert.equal(stopBelongsToDay({}, { firstVisitDate: "1/12/26" }, null, "2026-12-01"), true);
+    assert.equal(stopBelongsToDay({}, { firstVisitDate: "2026-12-01" }, null, "2026-12-01"), true);
+    assert.equal(stopBelongsToDay({}, { firstVisitDate: "02/12/2026" }, new Date(2026, 11, 1), "2026-12-01"), false);
+});
+
+test("lista de OS do dia: rota filha vale pelos dias dela, mesmo com data antiga na parada", () => {
+    const child = { parentRouteId: "p1", arrivalDate: new Date(2026, 11, 4) };
+    const day = new Date(2026, 11, 4);
+    // realocada de 02/12 para a rota de 04/12: o dia programado e a visita antigos não valem mais
+    const old = { firstVisitDate: "02/12/2026", plannedDay: "2026-12-02" };
+    assert.equal(stopBelongsToDay(child, old, day, "2026-12-02"), false);
+    assert.equal(stopBelongsToDay(child, old, day, "2026-12-04"), true);
+    // rota filha de vários dias: dia programado (ou visita) dentro dela é respeitado
+    const long = { parentRouteId: "p1", arrivalDate: new Date(2026, 11, 6) };
+    assert.equal(stopBelongsToDay(long, { plannedDay: "2026-12-05" }, day, "2026-12-05"), true);
+    assert.equal(stopBelongsToDay(long, { plannedDay: "2026-12-05" }, day, "2026-12-04"), false);
+    assert.equal(stopBelongsToDay(long, { firstVisitDate: "06/12/2026" }, day, "2026-12-06"), true);
+    // sem data de rota não entra em dia nenhum
+    assert.equal(stopBelongsToDay(child, old, null, "2026-12-02"), false);
+});
+
+test("OS realocada para rota comum vale pelo dia da rota nova", () => {
+    const targets = reallocationTargets([
+        { stops: [{ serviceOrder: "1", isReallocated: true, reallocatedToRouteName: "INTERIOR 04/12" }] },
+        { stops: [{ serviceOrder: "2", isReallocated: true, reallocatedToRouteName: "CAPITAL (cliente ausente)" }] },
+        { stops: [{ serviceOrder: "3" }] },
+    ]);
+    assert.equal(wasReallocatedInto(targets, "INTERIOR 04/12", "1"), true);
+    assert.equal(wasReallocatedInto(targets, "CAPITAL", "2"), true);
+    assert.equal(wasReallocatedInto(targets, "INTERIOR", "1"), false);
+    assert.equal(wasReallocatedInto(targets, "INTERIOR 04/12", "3"), false);
+    const stop = { firstVisitDate: "02/12/2026" };
+    assert.equal(stopBelongsToDay({}, stop, new Date(2026, 11, 4), "2026-12-02", true), false);
+    assert.equal(stopBelongsToDay({}, stop, new Date(2026, 11, 4), "2026-12-04", true), true);
 });
