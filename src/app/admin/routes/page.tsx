@@ -47,6 +47,7 @@ import { RouteCodeTag } from "@/components/routes/RouteCodeTag";
 import { RoutesListView } from "@/components/routes/RoutesListView";
 import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice";
 import { RouteRemindersNotice } from "@/components/routes/RouteRemindersNotice";
+import { ReallocatedHint } from "@/components/routes/ReallocatedHint";
 import { formatLegTempo, copyRouteEmailToClipboard } from "@/lib/emailExport";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -3607,6 +3608,7 @@ ${rowsXml}  </Table>
                         </TabsList>
                         
                         <TabsContent value="list" className="max-h-[50vh] overflow-y-auto overflow-x-auto rounded-xl border mt-2 w-full">
+                            <ReallocatedHint stops={selectedRoute?.stops} className="m-2" />
                             <Table className="min-w-[900px]">
                                 <TableHeader>
                                     <TableRow>
@@ -3623,7 +3625,7 @@ ${rowsXml}  </Table>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
-                                    {selectedRoute?.stops.map((stop, index) => (
+                                    {selectedRoute && selectedRoute.stops.filter(st => !st.isReallocated).map((stop, index) => (
                                          <Collapsible asChild key={index}>
                                             <RouteDetailsRow stop={stop} index={index} serviceOrders={serviceOrders} routeCreatedAt={selectedRoute.createdAt!} />
                                          </Collapsible>

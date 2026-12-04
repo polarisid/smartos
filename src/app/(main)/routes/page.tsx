@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHeader, TableRow, TableHead, TableBody } from "@/components/ui/table";
 import { MobileRouteStopCard } from "@/components/MobileRouteStopCard";
 import { RouteDetailsRow } from "@/components/RouteDetailsRow";
+import { ReallocatedHint } from "@/components/routes/ReallocatedHint";
 import { RouteLivePlan } from "@/components/routes/RouteLivePlan";
 import { HelpTip } from "@/components/HelpTip";
 import { RouteCodeTag } from "@/components/routes/RouteCodeTag";
@@ -238,9 +239,10 @@ export default function RoutesPage() {
                 const stopFilter: StopFilter = stopFilters[route.id] || "todas";
                 const statusCounts = { todo: 0, pending: 0, completed: 0 };
                 countedStops.forEach(stop => { statusCounts[stopMapStatus(stop, routeCreated)]++; });
+                // As realocadas não viram linha na lista de paradas: aparece só o aviso (ReallocatedHint).
                 const filteredStops = stopFilter === "todas"
-                    ? allStops
-                    : allStops.filter(stop => !stop.isReallocated && stopMapStatus(stop, routeCreated) === stopFilter);
+                    ? countedStops
+                    : countedStops.filter(stop => stopMapStatus(stop, routeCreated) === stopFilter);
                 const filteredCount = filteredStops.length;
                 const pendingCount = totalStops - completedStopsCount;
                 const doneCount = completedStopsCount;
@@ -366,7 +368,7 @@ export default function RoutesPage() {
                                     </DialogHeader>
                                     <div className="flex flex-wrap gap-1.5 px-1">
                                         {([
-                                            ["todas", "Todas", allStops.length],
+                                            ["todas", "Todas", totalStops],
                                             ["todo", "A fazer", statusCounts.todo],
                                             ["pending", "Pendentes", statusCounts.pending],
                                             ["completed", "Concluídas", statusCounts.completed],
@@ -384,11 +386,12 @@ export default function RoutesPage() {
                                             </button>
                                         ))}
                                     </div>
+                                    <ReallocatedHint stops={allStops} />
                                     <div className="max-h-[calc(100dvh-10rem)] md:max-h-[70vh] overflow-y-auto">
                                         {filteredStops.length === 0 ? (
                                             <div className="py-12 text-center text-muted-foreground">
-                                                <p className="font-medium">{allStops.length > 0 ? "Nenhuma parada neste filtro" : "Nenhuma OS encontrada"}</p>
-                                                <p className="text-sm mt-1">{allStops.length > 0 ? "Toque em \"Todas\" para ver as demais paradas." : "Nenhuma ordem de serviço planejada para esta rota."}</p>
+                                                <p className="font-medium">{totalStops > 0 ? "Nenhuma parada neste filtro" : "Nenhuma OS encontrada"}</p>
+                                                <p className="text-sm mt-1">{totalStops > 0 ? "Toque em \"Todas\" para ver as demais paradas." : "Nenhuma ordem de serviço planejada para esta rota."}</p>
                                             </div>
                                         ) : (
                                             <>
