@@ -13,13 +13,14 @@ const BUCKET = "vehicle-fuel-proofs";
 
 const PROMPT = `
 Você confere comprovantes de abastecimento de uma frota. Receberá até duas fotos, cada uma identificada por um texto
-antes dela: PAINEL (painel do veículo) e CUPOM (cupom fiscal / comprovante do posto).
+antes dela: PAINEL (painel do veículo) e CUPOM (cupom fiscal, nota fiscal - NFC-e, NF-e ou DANFE - ou comprovante do posto).
 
 Regras:
 1. Transcreva apenas o que está visível. Se não der para ler com segurança, use null. NUNCA invente nem deduza.
 2. PAINEL: odometerKm é o hodômetro TOTAL do veículo (ODO), nunca o parcial (TRIP A/B), a autonomia, a velocidade ou o
    relógio. isDashboard = false se a foto não for de um painel de veículo.
-3. CUPOM: isReceipt = false se a foto não for um cupom/comprovante de abastecimento. liters = quantidade de combustível;
+3. CUPOM: isReceipt = false se a foto não for um cupom, nota fiscal ou comprovante de abastecimento. É normal não
+   haver placa impressa: nesse caso plate = null. liters = quantidade de combustível;
    totalValue = valor total pago em reais; fuelType = "gasolina", "etanol", "diesel" ou "gnv"; date = data da emissão em
    YYYY-MM-DD; plate = placa impressa no cupom; documentKey = chave de acesso da NFC-e (44 dígitos) ou, se não houver, o
    número do cupom/NSU; station = nome do posto.

@@ -196,7 +196,7 @@ function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Photo path={log.panelPath} label="Painel" />
-          <Photo path={log.receiptPath} label="Cupom" />
+          <Photo path={log.receiptPath} label="Cupom / NF" />
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">

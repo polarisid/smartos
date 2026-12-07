@@ -139,7 +139,7 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
     if (odo === undefined || Number.isNaN(odo) || odo < 0) return fail("Informe o hodômetro");
     if (!lit || !(lit > 0) || !val || !(val > 0)) return fail("Informe litros e valor", "Os dois precisam ser maiores que zero.");
     if (vehicle.fuelType === "flex" && !fuelType) return fail("Escolha o combustível", "Gasolina ou etanol.");
-    if (!panelPhoto || !receiptPhoto) return fail("Faltam as fotos", "Tire a foto do painel (hodômetro) e a do cupom.");
+    if (!panelPhoto || !receiptPhoto) return fail("Faltam as fotos", "Tire a foto do painel (hodômetro) e a do cupom ou nota fiscal.");
     if (draftFlags.length > 0 && !justification.trim()) return fail("Explique o que está fora do normal", "Preencha a justificativa.");
 
     setSaving(true);
@@ -216,12 +216,12 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
       <Card>
         <CardHeader>
           <CardTitle>Registrar abastecimento</CardTitle>
-          <CardDescription>Pago no cartão corporativo. Fotos do painel e do cupom são obrigatórias.</CardDescription>
+          <CardDescription>Pago no cartão corporativo. Fotos do painel e do cupom (ou nota fiscal) são obrigatórias.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid grid-cols-2 gap-3">
             <PhotoField id="fuel-panel" label="Foto do painel" hint="Hodômetro visível" file={panelPhoto} onPick={f => pickPhoto(f, setPanelPhoto)} />
-            <PhotoField id="fuel-receipt" label="Foto do cupom" hint="Cupom inteiro e nítido" file={receiptPhoto} onPick={f => pickPhoto(f, setReceiptPhoto)} />
+            <PhotoField id="fuel-receipt" label="Cupom ou nota fiscal" hint="Inteiro e nítido" file={receiptPhoto} onPick={f => pickPhoto(f, setReceiptPhoto)} />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="fodo">Hodômetro (km)</Label>
