@@ -64,6 +64,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import React from "react";
 import { Progress } from "@/components/ui/progress";
 import { triggerWebhook } from "@/lib/webhook";
+import { reallocationTargets, stopVisitDay, wasReallocatedInto } from "@/lib/routeStops";
 import { RouteCreationWizard } from "@/components/routes/RouteCreationWizard";
 import { RouteSplitPlannerWizard } from "@/components/routes/RouteSplitPlannerWizard";
 import { Wand2 } from "lucide-react";
@@ -2839,19 +2840,18 @@ export default function RoutesPage() {
 
     // Busca uma OS dentro das rotas listadas (respeita o filtro "só ativas") - útil pra achar
     // rapidamente em qual rota uma OS específica está sem abrir uma por uma.
-    // Data e hora planejadas da OS numa rota: rota de entrega = dia programado; as demais = dia da rota (planejada ou
-    // de saída). A hora é o horário previsto gravado pelo modo planejamento, quando houver.
-    const plannedLabelOf = (route: Route, stop: RouteStop) => {
+    // Dia em que a OS está planejada para ATENDIMENTO (não é a saída da rota: uma rota de vários dias atende cada OS
+    // num dia). Rota de entrega = dia programado; as demais = mesma regra do Planejamento (stopVisitDay). A hora é o
+    // horário previsto gravado pelo modo planejamento, quando houver.
+    const brDay = (d: Date | string) => format(new Date(d), "dd/MM/yyyy");
+    const attendanceLabel = (iso: string, stop: RouteStop) => {
         const eta = (stop.etaStart || "").trim();
-        let date = "";
-        if (stop.plannedDay) date = format(new Date(stop.plannedDay + "T12:00:00"), "dd/MM/yyyy");
-        else if (eta && stop.firstVisitDate) date = stop.firstVisitDate; // gravada junto do horário pelo planejamento
-        else {
-            const d = route.plannedDate || route.departureDate;
-            if (d) date = format(new Date(d), "dd/MM/yyyy");
-        }
-        if (!date && !eta) return "Sem data planejada";
-        return "Planejada: " + [date, eta ? "às " + eta : ""].filter(Boolean).join(" ");
+        if (!iso) return "Atendimento: sem dia definido" + (eta ? ` (previsto às ${eta})` : "");
+        return `Atendimento: ${brDay(iso + "T12:00:00")}${eta ? " às " + eta : ""}`;
+    };
+    const routeDepartureLabel = (route: Route) => {
+        const d = route.departureDate || route.plannedDate;
+        return d ? "Saída da rota: " + brDay(d) : "Rota sem data de saída";
     };
 
     const routeSearchResults = useMemo(() => {
@@ -2900,6 +2900,11 @@ export default function RoutesPage() {
         }));
         return map;
     }, [deliveryRoutesForSearch]);
+    // OS que chegou numa rota por realocação vale pelos dias da rota atual (as datas antigas vêm junto com ela).
+    const reallocatedInto = useMemo(
+        () => reallocationTargets([...listedRoutes, ...deliveryRoutesForSearch]),
+        [listedRoutes, deliveryRoutesForSearch]
+    );
     const deliverySearchMatches = useMemo(() => {
         const term = routeSearchTerm.trim();
         if (!term) return [];
@@ -3480,7 +3485,7 @@ ${rowsXml}  </Table>
                                                 {route.name} · {stop.city}
                                             </p>
                                             {stop.isReallocated && <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Realocada{stop.reallocatedToRouteName ? " para " + stop.reallocatedToRouteName : " para outra rota"}</p>}
-                                            <p className="text-xs font-medium text-sky-800 dark:text-sky-300">{plannedLabelOf(route, stop)}</p>
+                                            {!stop.isReallocated && <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">{attendanceLabel(stop.plannedDay || "", stop)}</p>}
                                             <div className="mt-0.5"><RouteCodeTag route={route} /></div>
                                         </div>
                                         <Button size="sm" variant="outline" className="shrink-0" asChild>
@@ -3526,7 +3531,12 @@ ${rowsXml}  </Table>
                                             </p>
                                         )}
                                         <p className="text-xs text-muted-foreground truncate">{route.isDraft && <span className="mr-1 rounded border border-amber-300 bg-amber-50 px-1 text-[9px] font-bold uppercase text-amber-800">Rascunho</span>}{route.name} · {stop.city}</p>
-                                        <p className="text-xs font-medium text-foreground/80">{plannedLabelOf(route, stop)}</p>
+                                        {!stop.isReallocated && (
+                                            <p className="text-xs font-semibold text-foreground">
+                                                {attendanceLabel(stopVisitDay(route, stop, route.departureDate || route.plannedDate ? new Date((route.departureDate || route.plannedDate)!) : null, wasReallocatedInto(reallocatedInto, route.name, stop.serviceOrder)), stop)}
+                                            </p>
+                                        )}
+                                        <p className="text-xs text-muted-foreground">{routeDepartureLabel(route)}</p>
                                     </div>
                                     <div className="flex shrink-0 flex-col gap-1.5">
                                         <Button

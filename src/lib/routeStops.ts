@@ -57,12 +57,22 @@ export function stopBelongsToDay(
     dayIso: string,
     reallocatedIn = false,
 ): boolean {
+    return stopVisitDay(route, stop, routeDay, reallocatedIn) === dayIso;
+}
+
+/** Dia (aaaa-mm-dd) em que a OS está planejada para atendimento nesta rota, pela regra acima; "" se não houver. */
+export function stopVisitDay(
+    route: { parentRouteId?: string | null; arrivalDate?: Date | string | null },
+    stop: { plannedDay?: string; firstVisitDate?: string },
+    routeDay: Date | null | undefined,
+    reallocatedIn = false,
+): string {
     const visit = visitIso(stop.firstVisitDate);
-    if (!route.parentRouteId && !reallocatedIn) return visit === dayIso;
-    if (!routeDay) return false;
+    if (!route.parentRouteId && !reallocatedIn) return visit;
+    if (!routeDay) return "";
     const first = isoOf(routeDay);
     const arrival = route.arrivalDate ? new Date(route.arrivalDate) : null;
     const last = arrival && !isNaN(arrival.getTime()) && isoOf(arrival) > first ? isoOf(arrival) : first;
     const own = [stop.plannedDay, visit].find(d => !!d && d >= first && d <= last);
-    return (own || first) === dayIso;
+    return own || first;
 }

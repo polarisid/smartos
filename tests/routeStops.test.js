@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadTs } = require("./loadTs");
 
-const { stopBelongsToDay, activeStops, reallocationTargets, wasReallocatedInto } = loadTs("src/lib/routeStops.ts");
+const { stopBelongsToDay, stopVisitDay, activeStops, reallocationTargets, wasReallocatedInto } = loadTs("src/lib/routeStops.ts");
 
 test("paradas realocadas não contam", () => {
     assert.deepEqual(activeStops([{ id: 1 }, { id: 2, isReallocated: true }]).map(s => s.id), [1]);
@@ -45,4 +45,13 @@ test("OS realocada para rota comum vale pelo dia da rota nova", () => {
     const stop = { firstVisitDate: "02/12/2026" };
     assert.equal(stopBelongsToDay({}, stop, new Date(2026, 11, 4), "2026-12-02", true), false);
     assert.equal(stopBelongsToDay({}, stop, new Date(2026, 11, 4), "2026-12-04", true), true);
+});
+
+test("stopVisitDay: a data de atendimento é a da OS, não a saída da rota", () => {
+    const saida = new Date(2026, 11, 7);
+    assert.equal(stopVisitDay({}, { firstVisitDate: "09/12/2026" }, saida), "2026-12-09");
+    assert.equal(stopVisitDay({}, { firstVisitDate: "" }, saida), "");
+    // rota filha: data antiga fora dos dias da rota não vale, fica o dia da saída
+    assert.equal(stopVisitDay({ parentRouteId: "p" }, { firstVisitDate: "01/11/2026" }, saida), "2026-12-07");
+    assert.equal(stopVisitDay({ parentRouteId: "p", arrivalDate: new Date(2026, 11, 10) }, { firstVisitDate: "09/12/2026" }, saida), "2026-12-09");
 });
