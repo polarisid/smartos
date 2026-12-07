@@ -47,6 +47,29 @@ export type Vehicle = {
   rentalKmLimit?: number;
   /** Data de devolução, YYYY-MM-DD. */
   rentalEndDate?: string;
+  /** Consumo de referência com etanol (flex). avgKml vale para gasolina/diesel/GNV. */
+  avgKmlEthanol?: number;
+  /** Capacidade do tanque, em litros. */
+  tankLiters?: number;
+  /** Quanto o consumo pode piorar antes de virar ressalva (%). Vazio = 20. */
+  kmlTolerancePct?: number;
+};
+
+/** O que a IA leu nas fotos do abastecimento. Campo ausente = não deu para ler. */
+export type FuelAiReading = {
+  panel?: { isDashboard: boolean; odometerKm?: number };
+  receipt?: {
+    isReceipt: boolean;
+    liters?: number;
+    totalValue?: number;
+    fuelType?: VehicleFuelType;
+    /** YYYY-MM-DD */
+    date?: string;
+    plate?: string;
+    /** Chave de acesso / número do cupom: serve para pegar cupom usado duas vezes. */
+    documentKey?: string;
+    station?: string;
+  };
 };
 
 /** Um abastecimento (pago no cartão corporativo). */
@@ -72,6 +95,24 @@ export type VehicleFuelLog = {
   locationAccuracyM?: number;
   notes?: string;
   createdByName?: string;
+  createdBy?: string;
+  /** ISO */
+  createdAt?: string;
+  /** Fotos no bucket vehicle-fuel-proofs: painel (hodômetro) e cupom. */
+  panelPath?: string;
+  receiptPath?: string;
+  /** Explicação de quem lançou quando há algo fora da curva. */
+  justification?: string;
+  aiReading?: FuelAiReading;
+  aiCheckedAt?: string;
+  panelHash?: string;
+  receiptHash?: string;
+  reviewStatus?: 'aprovado' | 'reprovado';
+  reviewNote?: string;
+  reviewedAt?: string;
+  reviewedByName?: string;
+  /** Lançamento que precisa das duas fotos (feito por quem não é admin). */
+  proofRequired?: boolean;
 };
 
 /** Um uso do veículo: hodômetro de saída e de chegada (km rodado = chegada - saída). */

@@ -20,6 +20,9 @@ const vehicleFromDb = (row: any): Vehicle => ({
   rentalStartOdometerKm: row.rental_start_odometer_km ?? undefined,
   rentalKmLimit: row.rental_km_limit ?? undefined,
   rentalEndDate: row.rental_end_date ?? undefined,
+  avgKmlEthanol: row.avg_kml_ethanol != null ? Number(row.avg_kml_ethanol) : undefined,
+  tankLiters: row.tank_liters != null ? Number(row.tank_liters) : undefined,
+  kmlTolerancePct: row.kml_tolerance_pct != null ? Number(row.kml_tolerance_pct) : undefined,
 });
 
 const vehicleToDb = (v: Partial<VehicleInput>) => ({
@@ -36,6 +39,9 @@ const vehicleToDb = (v: Partial<VehicleInput>) => ({
   ...('rentalStartOdometerKm' in v && { rental_start_odometer_km: v.rentalStartOdometerKm ?? null }),
   ...('rentalKmLimit' in v && { rental_km_limit: v.rentalKmLimit ?? null }),
   ...(v.rentalEndDate !== undefined && { rental_end_date: v.rentalEndDate || null }),
+  ...('avgKmlEthanol' in v && { avg_kml_ethanol: v.avgKmlEthanol ?? null }),
+  ...('tankLiters' in v && { tank_liters: v.tankLiters ?? null }),
+  ...('kmlTolerancePct' in v && { kml_tolerance_pct: v.kmlTolerancePct ?? null }),
 });
 
 const logFromDb = (row: any): VehicleKmLog => ({
@@ -71,7 +77,23 @@ const fuelLogFromDb = (row: any): VehicleFuelLog => ({
   locationAccuracyM: row.location_accuracy_m != null ? Number(row.location_accuracy_m) : undefined,
   notes: row.notes ?? undefined,
   createdByName: row.created_by_name ?? undefined,
+  createdBy: row.created_by ?? undefined,
+  createdAt: row.created_at ?? undefined,
+  panelPath: row.panel_path ?? undefined,
+  receiptPath: row.receipt_path ?? undefined,
+  justification: row.justification ?? undefined,
+  aiReading: row.ai_reading ?? undefined,
+  aiCheckedAt: row.ai_checked_at ?? undefined,
+  panelHash: row.panel_hash ?? undefined,
+  receiptHash: row.receipt_hash ?? undefined,
+  reviewStatus: row.review_status ?? undefined,
+  reviewNote: row.review_note ?? undefined,
+  reviewedAt: row.reviewed_at ?? undefined,
+  reviewedByName: row.reviewed_by_name ?? undefined,
+  proofRequired: row.proof_required === true,
 });
+
+const FUEL_BUCKET = 'vehicle-fuel-proofs';
 
 // 23505 = violação de unicidade (placa repetida na unidade).
 export const DUPLICATE_PLATE_CODE = '23505';
@@ -202,6 +224,10 @@ export const vehicleService = {
         location_accuracy_m: data.locationAccuracyM ?? null,
         notes: data.notes || null,
         created_by_name: data.createdByName || null,
+        // Só quando há valor: lançamentos sem foto não dependem das colunas novas.
+        ...(data.panelPath ? { panel_path: data.panelPath } : {}),
+        ...(data.receiptPath ? { receipt_path: data.receiptPath } : {}),
+        ...(data.justification ? { justification: data.justification } : {}),
         ...(unidadeId ? { unidade_id: unidadeId } : {}),
       } as any)
       .select('id')
@@ -213,8 +239,45 @@ export const vehicleService = {
     return row.id;
   },
 
-  async removeFuelLog(id: string): Promise<void> {
-    const { error } = await supabase.from('vehicle_fuel_logs').delete().eq('id', id);
+  /** Envia a foto de um abastecimento e devolve o caminho. Reenviar a mesma (fila offline) não é erro. */
+  async uploadFuelPhoto(file: Blob, target: { unidadeId: string | null; vehicleId: string; logId: string; kind: 'painel' | 'cupom' }): Promise<string> {
+    const path = `${target.unidadeId || 'sem-unidade'}/${target.vehicleId}/${target.logId}-${target.kind}.jpg`;
+    const { error } = await supabase.storage.from(FUEL_BUCKET).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
+    if (error && !/already exists|duplicate/i.test(error.message)) throw error;
+    return path;
+  },
+
+  // Link temporário (1 h): o bucket é privado.
+  async getFuelPhotoUrl(path: string): Promise<string> {
+    const { data, error } = await supabase.storage.from(FUEL_BUCKET).createSignedUrl(path, 3600);
+    if (error || !data?.signedUrl) throw error || new Error('Não foi possível abrir a foto.');
+    return data.signedUrl;
+  },
+
+  /**
+   * Conferência do admin: decisão e, se preciso, correção dos números. .select: a RLS barra sem dar erro
+   * (0 linhas), e aqui isso vira erro.
+   */
+  async reviewFuelLog(id: string, patch: {
+    status: 'aprovado' | 'reprovado' | null; note?: string; byName?: string;
+    odometerKm?: number; liters?: number; totalValue?: number;
+  }): Promise<void> {
+    const { data, error } = await supabase.from('vehicle_fuel_logs').update({
+      review_status: patch.status,
+      review_note: patch.note || null,
+      reviewed_at: patch.status ? new Date().toISOString() : null,
+      reviewed_by_name: patch.status ? patch.byName || null : null,
+      ...(patch.odometerKm !== undefined && { odometer_km: patch.odometerKm }),
+      ...(patch.liters !== undefined && { liters: patch.liters }),
+      ...(patch.totalValue !== undefined && { total_value: patch.totalValue }),
+    } as any).eq('id', id).select('id');
     if (error) throw error;
+    if (!data || data.length === 0) throw new Error('A conferência não foi salva (sem permissão ou registro removido).');
+  },
+
+  async removeFuelLog(id: string): Promise<void> {
+    const { data, error } = await supabase.from('vehicle_fuel_logs').delete().eq('id', id).select('id');
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('O abastecimento não foi apagado (sem permissão ou já removido).');
   },
 };

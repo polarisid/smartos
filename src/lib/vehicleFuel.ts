@@ -9,6 +9,8 @@ export type FuelLogStats = {
   kml: number;
   /** R$ por km do trecho. */
   costPerKm: number;
+  /** Abastecimentos do trecho, do tanque cheio que o abriu até o que o fechou. */
+  segmentIds: string[];
 };
 
 /**
@@ -24,21 +26,24 @@ export function computeFuelStats(logs: VehicleFuelLog[]): Map<string, FuelLogSta
   let prevFullOdometer: number | null = null;
   let litersAcc = 0;
   let valueAcc = 0;
+  let segment: string[] = [];
   for (const log of sorted) {
     if (prevFullOdometer !== null) {
       litersAcc += log.liters;
       valueAcc += log.totalValue;
+      segment.push(log.id);
     }
     if (!log.fullTank) continue;
     if (prevFullOdometer !== null) {
       const km = log.odometerKm - prevFullOdometer;
       if (km > 0 && litersAcc > 0) {
-        stats.set(log.id, { kmSincePrev: km, litersSincePrev: litersAcc, kml: km / litersAcc, costPerKm: valueAcc / km });
+        stats.set(log.id, { kmSincePrev: km, litersSincePrev: litersAcc, kml: km / litersAcc, costPerKm: valueAcc / km, segmentIds: segment });
       }
     }
     prevFullOdometer = log.odometerKm;
     litersAcc = 0;
     valueAcc = 0;
+    segment = [log.id];
   }
   return stats;
 }

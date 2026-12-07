@@ -1,4 +1,6 @@
 import type { VehicleFuelLog, VehicleKmLog } from "@/lib/data";
+import { deleteFuelPhotos, getFuelPhotos, putFuelPhotos, type FuelPhotos } from "@/lib/fuelPhotoStore";
+import { fuelCheckService } from "@/services/fuelCheckService";
 import { vehicleService } from "@/services/supabase/vehicleService";
 import { vehicleOccurrenceService } from "@/services/supabase/vehicleOccurrenceService";
 import { isNetworkLikeError } from "@/lib/reportUploader";
@@ -7,7 +9,8 @@ import { driverErrorMessage, type VehicleOccurrence } from "@/lib/vehicleOccurre
 // Fila de km, abastecimentos e ocorrências lançados pelo celular sem internet. Cada item é pequeno (texto), então
 // fica no localStorage e sobrevive a fechar o app. Os itens sobem na ordem em que foram lançados (a ocorrência só
 // sobe depois da retirada a que pertence). O id do registro é gerado no aparelho, então reenviar o mesmo item
-// (a resposta se perdeu) não duplica no banco.
+// (a resposta se perdeu) não duplica no banco. As fotos do abastecimento são grandes demais para o localStorage e
+// ficam no IndexedDB (fuelPhotoStore), amarradas ao id do registro.
 
 type KmOpenInput = Omit<VehicleKmLog, "id">;
 type FuelInput = Omit<VehicleFuelLog, "id">;
@@ -97,8 +100,8 @@ export function pendingOccurrences(): VehicleOccurrence[] {
 export type SaveVehicleResult = { id: string; queued: boolean };
 
 /** Tenta gravar agora; sem internet (ou conexão falhando) guarda no aparelho e devolve queued=true. */
-async function tryOrQueue(item: QueueItem, send: () => Promise<void>): Promise<SaveVehicleResult> {
-    const queue = () => { write([...read(), item]); return { id: item.id, queued: true }; };
+async function tryOrQueue(item: QueueItem, send: () => Promise<void>, beforeQueue?: () => Promise<void>): Promise<SaveVehicleResult> {
+    const queue = async () => { await beforeQueue?.(); write([...read(), item]); return { id: item.id, queued: true }; };
     // Se já há itens esperando, entra no fim da fila para manter a ordem (ex.: a chegada depois da saída).
     if (read().length > 0 || (typeof navigator !== "undefined" && !navigator.onLine)) return queue();
     try {
@@ -133,11 +136,21 @@ export function saveOccurrence(data: OccurrenceQueueInput, unidadeId: string | n
     );
 }
 
-export function saveFuel(data: FuelInput, unidadeId: string | null): Promise<SaveVehicleResult> {
+/** Sobe as fotos e grava o abastecimento. */
+async function sendFuel(id: string, data: FuelInput, unidadeId: string | null, photos: FuelPhotos): Promise<void> {
+    const target = { unidadeId, vehicleId: data.vehicleId, logId: id };
+    const panelPath = photos.panel ? await vehicleService.uploadFuelPhoto(photos.panel, { ...target, kind: "painel" }) : undefined;
+    const receiptPath = photos.receipt ? await vehicleService.uploadFuelPhoto(photos.receipt, { ...target, kind: "cupom" }) : undefined;
+    await vehicleService.createFuelLog({ ...data, id, panelPath, receiptPath }, unidadeId);
+}
+
+export function saveFuel(data: FuelInput, unidadeId: string | null, photos: FuelPhotos = {}): Promise<SaveVehicleResult> {
     const id = newClientId();
     return tryOrQueue(
         { kind: "fuel", id, at: Date.now(), unidadeId, data },
-        async () => { await vehicleService.createFuelLog({ ...data, id }, unidadeId); }
+        () => sendFuel(id, data, unidadeId, photos),
+        // Sem espaço no aparelho para as fotos o erro aparece na tela: melhor que guardar sem comprovante.
+        () => putFuelPhotos(id, photos)
     );
 }
 
@@ -148,8 +161,15 @@ async function sendItem(item: QueueItem): Promise<void> {
     if (item.kind === "km_open") await vehicleService.createKmLog({ ...item.data, id: item.id }, item.unidadeId);
     else if (item.kind === "km_close") await vehicleService.closeKmLog(item.id, item.odometerEnd, { returnedAt: item.returnedAt, returnNotes: item.returnNotes });
     else if (item.kind === "occurrence") await vehicleOccurrenceService.create({ ...item.data, id: item.id }, item.unidadeId);
-    else await vehicleService.createFuelLog({ ...item.data, id: item.id }, item.unidadeId);
+    else {
+        await sendFuel(item.id, item.data, item.unidadeId, await getFuelPhotos(item.id));
+        // A leitura da IA não segura a fila: se falhar, o admin pede de novo no painel.
+        void fuelCheckService.read(item.id).catch(e => console.warn("Leitura das fotos ficou pendente", e));
+    }
 }
+
+// Banco ainda sem a migração das fotos: o item não está errado, só precisa esperar (não pode ser descartado).
+const isServerNotReady = (e: any) => e?.code === "PGRST204" || /bucket not found/i.test(e?.message || "");
 
 /**
  * Envia o que ficou guardado, na ordem. Para na primeira falha de conexão (tenta de novo depois).
@@ -169,13 +189,14 @@ export function flushVehicleQueue(): Promise<FlushVehicleResult> {
                 await sendItem(item);
                 sent++;
             } catch (e) {
-                if (isNetworkLikeError(e)) break;
+                if (isNetworkLikeError(e) || isServerNotReady(e)) break;
                 console.error("Item da fila de veículos recusado:", item.kind, e);
                 rejected++;
                 const reason = driverErrorMessage(e);
                 if (reason && !reasons.includes(reason)) reasons.push(reason);
             }
             // Sai da fila (enviado, ou recusado de vez). Relê porque novos itens podem ter entrado durante o envio.
+            if (item.kind === "fuel") await deleteFuelPhotos(item.id);
             write(read().filter(p => !(p.kind === item.kind && p.id === item.id && p.at === item.at)));
         }
         return { sent, remaining: read().length, rejected, ...(reasons.length ? { reasons } : {}) };

@@ -1,0 +1,435 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
+import { AlertTriangle, Loader2, MapPin, PlusCircle, ScanSearch, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/hooks/use-toast";
+import type { Vehicle, VehicleFuelLog } from "@/lib/data";
+import {
+  allFuelStats, auditFuelLogs, fuelPerson, reviewState, summarizeFuel,
+  type FuelFlag, type FuelReviewState, type FuelSummaryRow,
+} from "@/lib/fuelAudit";
+import { mapsUrl } from "@/lib/geolocation";
+import { fuelCheckService } from "@/services/fuelCheckService";
+import { vehicleService } from "@/services/supabase/vehicleService";
+
+const ALL = "all";
+const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const num = (n: number, digits = 1) => n.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const kmFmt = (n: number) => n.toLocaleString("pt-BR");
+const dayLabel = (iso: string) => format(new Date(`${iso}T12:00:00`), "dd/MM/yyyy");
+const toDec = (s: string) => Number(s.replace(",", "."));
+
+const STATE_LABEL: Record<FuelReviewState, string> = {
+  ok: "OK", conferir: "Conferir", aguardando_ia: "Aguardando IA", aprovado: "Aprovado", reprovado: "Reprovado",
+};
+
+function StateBadge({ state }: { state: FuelReviewState }) {
+  if (state === "conferir") return <Badge className="whitespace-nowrap bg-amber-500 text-black hover:bg-amber-500"><AlertTriangle className="mr-1 h-3 w-3" />{STATE_LABEL[state]}</Badge>;
+  if (state === "reprovado") return <Badge variant="destructive">{STATE_LABEL[state]}</Badge>;
+  if (state === "aguardando_ia") return <Badge variant="outline" className="whitespace-nowrap">{STATE_LABEL[state]}</Badge>;
+  return <Badge variant="secondary">{STATE_LABEL[state]}</Badge>;
+}
+
+function SummaryTable({ title, first, rows }: { title: string; first: string; rows: FuelSummaryRow[] }) {
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">{title}</CardTitle></CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{first}</TableHead>
+              <TableHead className="text-right">Abast.</TableHead>
+              <TableHead className="text-right">Gasto</TableHead>
+              <TableHead className="text-right">Média por vez</TableHead>
+              <TableHead className="text-right">Litros</TableHead>
+              <TableHead className="text-right">Km medido</TableHead>
+              <TableHead className="text-right">km/l</TableHead>
+              <TableHead className="text-right">R$/km</TableHead>
+              <TableHead className="text-right">Vs. referência</TableHead>
+              <TableHead className="text-right">Ressalvas</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 ? (
+              <TableRow><TableCell colSpan={10} className="text-center text-muted-foreground">Sem abastecimentos no período.</TableCell></TableRow>
+            ) : rows.map(r => (
+              <TableRow key={r.key}>
+                <TableCell className="font-medium">{r.label}</TableCell>
+                <TableCell className="text-right">{r.count}</TableCell>
+                <TableCell className="text-right">{brl(r.value)}</TableCell>
+                <TableCell className="whitespace-nowrap text-right">{brl(r.avgValue)} · {num(r.avgLiters)} L</TableCell>
+                <TableCell className="text-right">{num(r.liters)}</TableCell>
+                <TableCell className="text-right">{r.km ? kmFmt(r.km) : "—"}</TableCell>
+                <TableCell className="text-right">{r.kml != null ? num(r.kml) : "—"}</TableCell>
+                <TableCell className="text-right">{r.costPerKm != null ? brl(r.costPerKm) : "—"}</TableCell>
+                <TableCell className={`whitespace-nowrap text-right ${r.excess != null && r.excess > 0.2 ? "font-semibold text-amber-600" : ""}`}>
+                  {r.excess == null ? "—" : `${Math.abs(Math.round(r.excess * 100))}% ${r.excess > 0 ? "a mais" : "a menos"}`}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right">
+                  {r.flagged || "—"}
+                  {r.pending > 0 && <span className="text-amber-600"> ({r.pending} a conferir)</span>}
+                  {r.rejected > 0 && <span className="text-destructive"> ({r.rejected} reprov.)</span>}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Photo({ path, label }: { path?: string; label: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setUrl(null);
+    setFailed(false);
+    if (!path) return;
+    let cancelled = false;
+    vehicleService.getFuelPhotoUrl(path)
+      .then(u => { if (!cancelled) setUrl(u); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [path]);
+
+  return (
+    <div className="grid gap-1">
+      <p className="text-sm font-medium">{label}</p>
+      <div className="flex min-h-40 items-center justify-center rounded-md bg-muted p-1 text-sm text-muted-foreground">
+        {!path ? "Sem foto" : failed ? "Não foi possível abrir" : !url ? <Loader2 className="h-5 w-5 animate-spin" /> : (
+          <a href={url} target="_blank" rel="noreferrer" title="Abrir em outra aba">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt={label} className="max-h-64 w-auto max-w-full object-contain" />
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
+  log: VehicleFuelLog; vehicle?: Vehicle; who: string; flags: FuelFlag[]; onClose: () => void; onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const { appUser } = useAuth();
+  const [odometer, setOdometer] = useState(String(log.odometerKm));
+  const [liters, setLiters] = useState(String(log.liters).replace(".", ","));
+  const [value, setValue] = useState(String(log.totalValue).replace(".", ","));
+  const [note, setNote] = useState(log.reviewNote ?? "");
+  const [busy, setBusy] = useState(false);
+  const read = log.aiReading;
+
+  const save = async (status: "aprovado" | "reprovado") => {
+    const odo = Math.round(toDec(odometer));
+    const lit = toDec(liters);
+    const val = toDec(value);
+    if (!(odo >= 0) || !(lit > 0) || !(val > 0)) {
+      toast({ variant: "destructive", title: "Números inválidos" });
+      return;
+    }
+    if (status === "reprovado" && !note.trim()) {
+      toast({ variant: "destructive", title: "Escreva o motivo da reprovação" });
+      return;
+    }
+    setBusy(true);
+    try {
+      await vehicleService.reviewFuelLog(log.id, {
+        status, note: note.trim(), byName: appUser?.name,
+        ...(odo !== log.odometerKm ? { odometerKm: odo } : {}),
+        ...(lit !== log.liters ? { liters: lit } : {}),
+        ...(val !== log.totalValue ? { totalValue: val } : {}),
+      });
+      toast({ title: status === "aprovado" ? "Abastecimento aprovado" : "Abastecimento reprovado" });
+      onChanged();
+      onClose();
+    } catch (e: any) {
+      console.error("Error reviewing fuel log:", e);
+      toast({ variant: "destructive", title: "Erro ao salvar", description: e?.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const readAgain = async () => {
+    setBusy(true);
+    try {
+      await fuelCheckService.read(log.id);
+      onChanged();
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Leitura não feita", description: e?.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Conferir abastecimento · {vehicle?.plate ?? "—"}</DialogTitle>
+          <DialogDescription>
+            {dayLabel(log.fuelDate)} · {who}{log.station ? ` · ${log.station}` : ""}
+            {log.reviewedByName && ` · ${STATE_LABEL[log.reviewStatus!].toLowerCase()} por ${log.reviewedByName}`}
+          </DialogDescription>
+        </DialogHeader>
+
+        {flags.length > 0 && (
+          <ul className="space-y-1 rounded-md border border-amber-500 bg-amber-500/10 p-3 text-sm">
+            {flags.map(f => <li key={f.code} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{f.message}</li>)}
+          </ul>
+        )}
+        {log.justification && <p className="rounded-md border p-3 text-sm"><span className="font-medium">Justificativa:</span> {log.justification}</p>}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Photo path={log.panelPath} label="Painel" />
+          <Photo path={log.receiptPath} label="Cupom" />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-1">
+            <Label htmlFor="r-odo">Hodômetro (km)</Label>
+            <Input id="r-odo" inputMode="numeric" value={odometer} onChange={e => setOdometer(e.target.value)} />
+            <p className="text-xs text-muted-foreground">IA leu: {read?.panel?.odometerKm != null ? kmFmt(read.panel.odometerKm) : "—"}</p>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="r-lit">Litros</Label>
+            <Input id="r-lit" inputMode="decimal" value={liters} onChange={e => setLiters(e.target.value)} />
+            <p className="text-xs text-muted-foreground">IA leu: {read?.receipt?.liters != null ? num(read.receipt.liters, 2) : "—"}</p>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="r-val">Valor (R$)</Label>
+            <Input id="r-val" inputMode="decimal" value={value} onChange={e => setValue(e.target.value)} />
+            <p className="text-xs text-muted-foreground">IA leu: {read?.receipt?.totalValue != null ? brl(read.receipt.totalValue) : "—"}</p>
+          </div>
+        </div>
+        <div className="grid gap-1">
+          <Label htmlFor="r-note">Observação da conferência</Label>
+          <Textarea id="r-note" value={note} onChange={e => setNote(e.target.value)} />
+        </div>
+
+        <DialogFooter className="gap-2 sm:justify-between">
+          {log.panelPath || log.receiptPath ? (
+            <Button variant="ghost" onClick={readAgain} disabled={busy}><ScanSearch className="mr-2 h-4 w-4" /> Ler fotos de novo</Button>
+          ) : <span />}
+          <div className="flex gap-2">
+            <Button variant="destructive" onClick={() => save("reprovado")} disabled={busy}>Reprovar</Button>
+            <Button onClick={() => save("aprovado")} disabled={busy}>Aprovar</Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type Props = {
+  vehicles: Vehicle[];
+  fuelLogs: VehicleFuelLog[];
+  driverNames: Map<string, string>;
+  routeNames: Map<string, string>;
+  loading: boolean;
+  canAdd: boolean;
+  onAdd: () => void;
+  onDelete: (log: VehicleFuelLog) => void;
+};
+
+export function FuelControl({ vehicles, fuelLogs, driverNames, routeNames, loading, canAdd, onAdd, onDelete }: Props) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [month, setMonth] = useState(() => format(new Date(), "yyyy-MM"));
+  const [vehicleFilter, setVehicleFilter] = useState(ALL);
+  const [onlyPending, setOnlyPending] = useState(false);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
+
+  const vehicleById = useMemo(() => new Map(vehicles.map(v => [v.id, v])), [vehicles]);
+  const stats = useMemo(() => allFuelStats(fuelLogs), [fuelLogs]);
+  const flags = useMemo(() => auditFuelLogs(fuelLogs, vehicleById), [fuelLogs, vehicleById]);
+
+  // Pendências valem para qualquer mês: uma ressalva antiga não pode sumir porque o mês virou.
+  const pending = useMemo(() => fuelLogs.filter(l => reviewState(l, flags.get(l.id)) === "conferir"), [fuelLogs, flags]);
+  const unread = useMemo(() => fuelLogs.filter(l => (l.panelPath || l.receiptPath) && !l.aiCheckedAt), [fuelLogs]);
+
+  const periodLogs = useMemo(
+    () => fuelLogs.filter(l => (!month || l.fuelDate.startsWith(month)) && (vehicleFilter === ALL || l.vehicleId === vehicleFilter)),
+    [fuelLogs, month, vehicleFilter]
+  );
+  const rows = onlyPending ? pending.filter(l => vehicleFilter === ALL || l.vehicleId === vehicleFilter) : periodLogs;
+
+  const periodIds = useMemo(() => new Set(periodLogs.map(l => l.id)), [periodLogs]);
+  const byPerson = useMemo(
+    () => summarizeFuel({ logs: fuelLogs, periodIds, vehicles: vehicleById, flags, group: l => fuelPerson(l, driverNames), wholeSegmentOnly: true }),
+    [fuelLogs, periodIds, vehicleById, flags, driverNames]
+  );
+  const byVehicle = useMemo(
+    () => summarizeFuel({
+      logs: fuelLogs, periodIds, vehicles: vehicleById, flags, wholeSegmentOnly: false,
+      group: l => ({ key: l.vehicleId, label: vehicleById.get(l.vehicleId)?.plate ?? "—" }),
+    }),
+    [fuelLogs, periodIds, vehicleById, flags]
+  );
+
+  const totals = useMemo(() => {
+    const value = byVehicle.reduce((s, r) => s + r.value, 0);
+    const liters = byVehicle.reduce((s, r) => s + r.liters, 0);
+    const km = byVehicle.reduce((s, r) => s + r.km, 0);
+    const measuredLiters = byVehicle.reduce((s, r) => s + (r.kml ? r.km / r.kml : 0), 0);
+    return { value, liters, kml: measuredLiters > 0 ? km / measuredLiters : null };
+  }, [byVehicle]);
+
+  const reviewLog = reviewId ? fuelLogs.find(l => l.id === reviewId) : undefined;
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["vehicle-fuel-logs"] });
+    queryClient.invalidateQueries({ queryKey: ["vehicles"] });
+  };
+
+  // Uma por vez, para não estourar o limite de consultas da IA.
+  const readUnread = async () => {
+    let done = 0;
+    for (const log of unread) {
+      setReading(`Lendo ${done + 1} de ${unread.length}...`);
+      try {
+        await fuelCheckService.read(log.id);
+        done++;
+      } catch (e: any) {
+        toast({ variant: "destructive", title: `${done} lido(s), parou aqui`, description: e?.message });
+        break;
+      }
+    }
+    setReading(null);
+    refresh();
+  };
+
+  if (loading) return <div className="p-4 text-center">Carregando abastecimentos...</div>;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="grid gap-1">
+          <Label htmlFor="fc-month">Mês (vazio = tudo)</Label>
+          <Input id="fc-month" type="month" className="w-[180px]" value={month} onChange={e => setMonth(e.target.value)} />
+        </div>
+        <Select value={vehicleFilter} onValueChange={setVehicleFilter}>
+          <SelectTrigger className="w-[200px]" aria-label="Veículo"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Todos os veículos</SelectItem>
+            {vehicles.map(v => <SelectItem key={v.id} value={v.id}>{v.plate}{v.model ? ` · ${v.model}` : ""}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {unread.length > 0 && (
+            <Button variant="outline" onClick={readUnread} disabled={!!reading}>
+              <ScanSearch className="mr-2 h-4 w-4" /> {reading ?? `Ler fotos pendentes (${unread.length})`}
+            </Button>
+          )}
+          <Button onClick={onAdd} disabled={!canAdd}><PlusCircle className="mr-2 h-4 w-4" /> Novo abastecimento</Button>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-4">
+        {[
+          ["Gasto no período", brl(totals.value)],
+          ["Litros", num(totals.liters)],
+          ["Consumo médio", totals.kml != null ? `${num(totals.kml)} km/l` : "—"],
+        ].map(([label, text]) => (
+          <Card key={label}><CardContent className="p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="text-2xl font-bold">{text}</p></CardContent></Card>
+        ))}
+        <button type="button" onClick={() => setOnlyPending(p => !p)} aria-pressed={onlyPending} className="text-left">
+          <Card className={onlyPending ? "border-amber-500" : ""}>
+            <CardContent className="p-4">
+              <p className="text-sm text-muted-foreground">A conferir (todos os meses)</p>
+              <p className={`text-2xl font-bold ${pending.length ? "text-amber-600" : ""}`}>{pending.length}</p>
+            </CardContent>
+          </Card>
+        </button>
+      </div>
+
+      <SummaryTable title="Por técnico / motorista" first="Quem abasteceu" rows={byPerson} />
+      <SummaryTable title="Por veículo" first="Placa" rows={byVehicle} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{onlyPending ? "Abastecimentos a conferir" : "Abastecimentos"}</CardTitle>
+          <CardDescription>O km/l é calculado entre dois tanques cheios. Clique na situação para ver as fotos e conferir.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Data</TableHead>
+                <TableHead>Veículo</TableHead>
+                <TableHead>Quem</TableHead>
+                <TableHead className="text-right">Hodômetro</TableHead>
+                <TableHead className="text-right">Litros</TableHead>
+                <TableHead className="text-right">Valor</TableHead>
+                <TableHead className="text-right">R$/L</TableHead>
+                <TableHead className="text-right">km/l</TableHead>
+                <TableHead>Rota</TableHead>
+                <TableHead>Local</TableHead>
+                <TableHead>Situação</TableHead>
+                <TableHead className="w-[70px] text-right">Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.length === 0 ? (
+                <TableRow><TableCell colSpan={12} className="text-center text-muted-foreground">Nenhum abastecimento.</TableCell></TableRow>
+              ) : rows.map(l => {
+                const st = stats.get(l.id);
+                const list = flags.get(l.id);
+                return (
+                  <TableRow key={l.id}>
+                    <TableCell>{dayLabel(l.fuelDate)}</TableCell>
+                    <TableCell className="font-mono uppercase">{vehicleById.get(l.vehicleId)?.plate ?? "—"}</TableCell>
+                    <TableCell>{fuelPerson(l, driverNames).label}</TableCell>
+                    <TableCell className="text-right">{kmFmt(l.odometerKm)}</TableCell>
+                    <TableCell className="text-right">{num(l.liters)}{!l.fullTank && <Badge variant="secondary" className="ml-1">parcial</Badge>}</TableCell>
+                    <TableCell className="text-right">{brl(l.totalValue)}</TableCell>
+                    <TableCell className="text-right">{brl(l.totalValue / l.liters)}</TableCell>
+                    <TableCell className="text-right">{st ? <span title={`${kmFmt(st.kmSincePrev)} km com ${num(st.litersSincePrev)} L`}>{num(st.kml)}</span> : "—"}</TableCell>
+                    <TableCell className="max-w-[140px] truncate">{l.routeId ? routeNames.get(l.routeId) ?? "—" : "—"}</TableCell>
+                    <TableCell>
+                      {l.latitude != null && l.longitude != null ? (
+                        <a href={mapsUrl(l.latitude, l.longitude)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline">
+                          <MapPin className="h-3.5 w-3.5" /> Mapa
+                        </a>
+                      ) : "—"}
+                    </TableCell>
+                    <TableCell>
+                      <button type="button" onClick={() => setReviewId(l.id)} title={list?.map(f => f.message).join("\n") || "Ver detalhes"}>
+                        <StateBadge state={reviewState(l, list)} />
+                      </button>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="ghost" size="icon" title="Excluir" onClick={() => onDelete(l)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      {reviewLog && (
+        <ReviewDialog
+          key={`${reviewLog.id}-${reviewLog.aiCheckedAt}`}
+          log={reviewLog} vehicle={vehicleById.get(reviewLog.vehicleId)} who={fuelPerson(reviewLog, driverNames).label}
+          flags={flags.get(reviewLog.id) ?? []} onClose={() => setReviewId(null)} onChanged={refresh}
+        />
+      )}
+    </div>
+  );
+}

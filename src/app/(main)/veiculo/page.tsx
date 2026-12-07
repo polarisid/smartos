@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { AlertTriangle, Car, CloudUpload, Flag, Fuel, Gauge, MapPin } from "lucide-react";
+import { AlertTriangle, Car, CloudUpload, Flag, Fuel, Gauge } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -15,10 +15,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { vehicleService } from "@/services/supabase/vehicleService";
 import {
-  flushVehicleQueue, pendingKmCloses, pendingKmLogs, saveFuel, saveKmClose, saveKmOpen, subscribeVehicleQueue,
+  flushVehicleQueue, pendingKmCloses, pendingKmLogs, saveKmClose, saveKmOpen, subscribeVehicleQueue,
 } from "@/lib/offlineVehicleQueue";
 import { rentalStatus } from "@/lib/vehicleFuel";
-import { getCurrentPlace, PLACE_FAIL_MESSAGE } from "@/lib/geolocation";
+import { FuelEntryForm } from "@/components/vehicles/FuelEntryForm";
 import { useActiveRoutes } from "@/hooks/queries";
 import type { VehicleKmLog } from "@/lib/data";
 
@@ -26,9 +26,7 @@ const LAST_VEHICLE_KEY = "smartos_last_vehicle_v1";
 const NONE = "none";
 
 const kmFmt = (n: number) => n.toLocaleString("pt-BR");
-const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const toInt = (s: string) => (s.trim() === "" ? undefined : Math.round(Number(s.replace(",", "."))));
-const toDec = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",", ".")));
 const dayLabel = (iso: string) => format(new Date(`${iso}T12:00:00`), "dd/MM");
 
 function readStored(key: string): string {
@@ -90,11 +88,6 @@ export default function VehiclePage() {
   const [startOdo, setStartOdo] = useState("");
   const [endOdo, setEndOdo] = useState("");
   const [kmNotes, setKmNotes] = useState("");
-  const [fuelOdo, setFuelOdo] = useState("");
-  const [liters, setLiters] = useState("");
-  const [value, setValue] = useState("");
-  const [fullTank, setFullTank] = useState(true);
-  const [station, setStation] = useState("");
   const [routeId, setRouteId] = useState(NONE);
 
   // Rotas em andamento (as do técnico primeiro). Vêm do cache do aparelho quando não há internet.
@@ -115,11 +108,10 @@ export default function VehiclePage() {
     if (pick) setRouteId(pick.id);
   }, [routeOptions, vehicle, routeId, appUser?.uid]);
 
-  // Ao trocar de veículo, a saída e o abastecimento já vêm com o hodômetro conhecido dele.
+  // Ao trocar de veículo, a saída já vem com o hodômetro conhecido dele.
   useEffect(() => {
     const odo = vehicle?.currentOdometerKm;
     setStartOdo(odo != null ? String(odo) : "");
-    setFuelOdo(odo != null ? String(odo) : "");
     setEndOdo("");
     if (vehicleId) storeValue(LAST_VEHICLE_KEY, vehicleId);
   }, [vehicleId, vehicle?.currentOdometerKm]);
@@ -180,42 +172,6 @@ export default function VehiclePage() {
       afterSave(r.queued, `Chegada registrada: ${kmFmt(end - openLog.odometerStart)} km rodados`);
     } catch (error) {
       console.error("Error saving km end:", error);
-      toast({ variant: "destructive", title: "Erro ao salvar" });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const fOdo = toInt(fuelOdo);
-  const fLiters = toDec(liters);
-  const fValue = toDec(value);
-
-  const registerFuel = async () => {
-    if (!vehicle) return;
-    if (fOdo === undefined || Number.isNaN(fOdo) || fOdo < 0) {
-      toast({ variant: "destructive", title: "Informe o hodômetro" });
-      return;
-    }
-    if (!fLiters || !(fLiters > 0) || !fValue || !(fValue > 0)) {
-      toast({ variant: "destructive", title: "Informe litros e valor", description: "Os dois precisam ser maiores que zero." });
-      return;
-    }
-    setSaving(true);
-    try {
-      // Local do abastecimento: o GPS funciona sem internet. Sem permissão/sinal, salva mesmo assim e avisa.
-      const loc = await getCurrentPlace();
-      const r = await saveFuel({
-        vehicleId: vehicle.id, fuelDate: format(new Date(), "yyyy-MM-dd"), odometerKm: fOdo, liters: fLiters,
-        totalValue: fValue, fuelType: vehicle.fuelType && vehicle.fuelType !== "flex" ? vehicle.fuelType : undefined,
-        fullTank, station: station.trim() || undefined, createdByName: appUser?.name,
-        routeId: routeId === NONE ? undefined : routeId,
-        ...(loc.ok ? { latitude: loc.place.latitude, longitude: loc.place.longitude, locationAccuracyM: loc.place.accuracyM } : {}),
-      }, activeUnidadeId);
-      setLiters(""); setValue(""); setStation("");
-      afterSave(r.queued, loc.ok ? "Abastecimento registrado com a localização!" : "Abastecimento registrado!");
-      if (!loc.ok) toast({ variant: "destructive", title: "Salvo sem localização", description: PLACE_FAIL_MESSAGE[loc.reason] });
-    } catch (error) {
-      console.error("Error saving fuel:", error);
       toast({ variant: "destructive", title: "Erro ao salvar" });
     } finally {
       setSaving(false);
@@ -342,47 +298,14 @@ export default function VehiclePage() {
               )}
             </TabsContent>
 
-            <TabsContent value="fuel" className="mt-4">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Registrar abastecimento</CardTitle>
-                  <CardDescription>Pago no cartão corporativo. Marque &quot;tanque cheio&quot; para calcular o consumo.</CardDescription>
-                </CardHeader>
-                <CardContent className="grid gap-4">
-                  <div className="grid gap-2">
-                    <Label htmlFor="fodo">Hodômetro (km)</Label>
-                    <Input id="fodo" inputMode="numeric" className="h-12 text-lg" value={fuelOdo} onChange={e => setFuelOdo(e.target.value)} />
-                    {belowCurrent(fOdo) && (
-                      <p className="text-sm text-amber-600">Menor que o hodômetro atual ({kmFmt(vehicle.currentOdometerKm!)} km). Confira o valor.</p>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-2">
-                      <Label htmlFor="fl">Litros</Label>
-                      <Input id="fl" inputMode="decimal" className="h-12 text-lg" value={liters} onChange={e => setLiters(e.target.value)} />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="fv">Valor total (R$)</Label>
-                      <Input id="fv" inputMode="decimal" className="h-12 text-lg" value={value} onChange={e => setValue(e.target.value)} />
-                    </div>
-                  </div>
-                  {fLiters && fValue && fLiters > 0 && fValue > 0 && (
-                    <p className="text-sm text-muted-foreground">Preço por litro: <span className="font-semibold text-foreground">{brl(fValue / fLiters)}</span></p>
-                  )}
-                  <div className="grid gap-2">
-                    <Label htmlFor="fs">Posto (opcional)</Label>
-                    <Input id="fs" className="h-12" value={station} onChange={e => setStation(e.target.value)} />
-                  </div>
-                  <label className="flex items-center gap-3 text-base">
-                    <input type="checkbox" className="h-5 w-5" checked={fullTank} onChange={e => setFullTank(e.target.checked)} />
-                    Tanque cheio
-                  </label>
-                  <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <MapPin className="h-3.5 w-3.5 shrink-0" /> O local do abastecimento é registrado pelo GPS do celular ao salvar.
-                  </p>
-                  <Button className="h-12 text-base" onClick={registerFuel} disabled={saving}>{saving ? "Obtendo localização e salvando..." : "Registrar abastecimento"}</Button>
-                </CardContent>
-              </Card>
+            {/* forceMount: trocar de aba não pode apagar as fotos já tiradas. */}
+            <TabsContent value="fuel" forceMount className="mt-4 data-[state=inactive]:hidden">
+              <FuelEntryForm
+                key={vehicle.id} vehicle={vehicle} enabled={enabled}
+                userName={appUser?.name} routeId={routeId === NONE ? undefined : routeId}
+                // activeUnidadeId só existe para o master, e a pasta das fotos precisa ser a unidade de quem envia.
+                unidadeId={appUser?.unidadeId ?? activeUnidadeId}
+              />
             </TabsContent>
           </Tabs>
         </>

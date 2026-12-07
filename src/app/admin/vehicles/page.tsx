@@ -16,15 +16,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PlusCircle, Edit, Trash2, Car, Flag, AlertTriangle, MapPin } from "lucide-react";
+import { PlusCircle, Edit, Trash2, Car, Flag, AlertTriangle } from "lucide-react";
 import { type Vehicle, type VehicleKmLog, type VehicleFuelLog, type VehicleFuelType, type VehicleOwnership } from "@/lib/data";
-import { computeFuelStats, consumptionDeficit, rentalStatus, type FuelLogStats } from "@/lib/vehicleFuel";
+import { rentalStatus } from "@/lib/vehicleFuel";
+import { DEFAULT_TOLERANCE_PCT } from "@/lib/fuelAudit";
+import { FuelControl } from "@/components/vehicles/FuelControl";
 import { useToast } from "@/hooks/use-toast";
 import { vehicleService, DUPLICATE_PLATE_CODE } from "@/services/supabase/vehicleService";
 import { driverService } from "@/services/supabase/driverService";
 import { routeService } from "@/services/supabase/routeService";
 import { useAuth } from "@/context/AuthContext";
-import { mapsUrl } from "@/lib/geolocation";
 import { VehicleMaintenance } from "@/components/vehicles/VehicleMaintenance";
 import { VehicleOccurrences } from "@/components/vehicles/VehicleOccurrences";
 
@@ -33,20 +34,16 @@ const FUEL_LABELS: Record<VehicleFuelType, string> = {
 };
 const NONE = "none";
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const num1 = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-// Consumo 20% pior que o de referência já merece atenção (bico, pneu, vazamento, desvio de uso).
-const CONSUMPTION_ALERT = 0.2;
-
 const kmFmt = (n: number) => n.toLocaleString("pt-BR");
 const toInt = (s: string) => (s.trim() === "" ? undefined : Math.round(Number(s.replace(",", "."))));
 const dayLabel = (iso: string) => format(new Date(`${iso}T12:00:00`), "dd/MM/yyyy");
 
 type VehicleForm = {
-  plate: string; model: string; fuelType: string; avgKml: string; odometer: string; isActive: boolean; notes: string;
+  plate: string; model: string; fuelType: string; avgKml: string; avgKmlEthanol: string; tankLiters: string; tolerance: string; odometer: string; isActive: boolean; notes: string;
   ownership: VehicleOwnership; rentalCompany: string; rentalStartOdometer: string; rentalKmLimit: string; rentalEndDate: string;
 };
 const emptyVehicleForm: VehicleForm = {
-  plate: "", model: "", fuelType: NONE, avgKml: "", odometer: "", isActive: true, notes: "",
+  plate: "", model: "", fuelType: NONE, avgKml: "", avgKmlEthanol: "", tankLiters: "", tolerance: "", odometer: "", isActive: true, notes: "",
   ownership: "propria", rentalCompany: "", rentalStartOdometer: "", rentalKmLimit: "", rentalEndDate: "",
 };
 
@@ -103,7 +100,7 @@ export default function VehiclesPage() {
     queryKey: ["vehicle-km-logs", ...keyBase], queryFn: () => vehicleService.getKmLogs(activeUnidadeId), enabled,
   });
   const { data: fuelLogs = [], isLoading: loadingFuel } = useQuery({
-    queryKey: ["vehicle-fuel-logs", ...keyBase], queryFn: () => vehicleService.getFuelLogs(activeUnidadeId), enabled,
+    queryKey: ["vehicle-fuel-logs", ...keyBase], queryFn: () => vehicleService.getFuelLogs(activeUnidadeId, { limit: 1000 }), enabled,
   });
   const { data: drivers = [] } = useQuery({
     queryKey: ["drivers", ...keyBase], queryFn: () => driverService.getAll(activeUnidadeId), enabled, staleTime: 5 * 60 * 1000,
@@ -147,6 +144,9 @@ export default function VehiclesPage() {
       plate: v.plate, model: v.model ?? "", fuelType: v.fuelType ?? NONE,
       avgKml: v.avgKml != null ? String(v.avgKml) : "", odometer: v.currentOdometerKm != null ? String(v.currentOdometerKm) : "",
       isActive: v.isActive, notes: v.notes ?? "",
+      avgKmlEthanol: v.avgKmlEthanol != null ? String(v.avgKmlEthanol) : "",
+      tankLiters: v.tankLiters != null ? String(v.tankLiters) : "",
+      tolerance: v.kmlTolerancePct != null ? String(v.kmlTolerancePct) : "",
       ownership: v.ownership, rentalCompany: v.rentalCompany ?? "",
       rentalStartOdometer: v.rentalStartOdometerKm != null ? String(v.rentalStartOdometerKm) : "",
       rentalKmLimit: v.rentalKmLimit != null ? String(v.rentalKmLimit) : "", rentalEndDate: v.rentalEndDate ?? "",
@@ -166,6 +166,13 @@ export default function VehiclesPage() {
       toast({ variant: "destructive", title: "Valores inválidos", description: "Consumo deve ser maior que zero e o hodômetro não pode ser negativo." });
       return;
     }
+    const avgKmlEthanol = vehicleForm.fuelType === "flex" ? toDec(vehicleForm.avgKmlEthanol) : undefined;
+    const tankLiters = toDec(vehicleForm.tankLiters);
+    const tolerance = toDec(vehicleForm.tolerance);
+    if ((avgKmlEthanol !== undefined && !(avgKmlEthanol > 0)) || (tankLiters !== undefined && !(tankLiters > 0)) || (tolerance !== undefined && !(tolerance > 0 && tolerance < 100))) {
+      toast({ variant: "destructive", title: "Controle de consumo inválido", description: "Consumo e tanque devem ser maiores que zero; a tolerância fica entre 1 e 99%." });
+      return;
+    }
     const rented = vehicleForm.ownership === "locada";
     const rentalStart = toInt(vehicleForm.rentalStartOdometer);
     const rentalLimit = toInt(vehicleForm.rentalKmLimit);
@@ -180,6 +187,9 @@ export default function VehiclesPage() {
       model: vehicleForm.model.trim(),
       fuelType: vehicleForm.fuelType === NONE ? undefined : (vehicleForm.fuelType as VehicleFuelType),
       avgKml,
+      avgKmlEthanol,
+      tankLiters,
+      kmlTolerancePct: tolerance,
       currentOdometerKm: odometer,
       isActive: vehicleForm.isActive,
       notes: vehicleForm.notes.trim(),
@@ -332,32 +342,9 @@ export default function VehiclesPage() {
   const [fuelDialogOpen, setFuelDialogOpen] = useState(false);
   const [fuelForm, setFuelForm] = useState<FuelForm>(emptyFuelForm);
   const [fuelToDelete, setFuelToDelete] = useState<VehicleFuelLog | null>(null);
-  const [fuelVehicleFilter, setFuelVehicleFilter] = useState<string>(NONE);
-
-  // O consumo é calculado por veículo (cada um com a sua sequência de tanques cheios).
-  const fuelStats = useMemo(() => {
-    const byVehicle = new Map<string, VehicleFuelLog[]>();
-    fuelLogs.forEach(l => byVehicle.set(l.vehicleId, [...(byVehicle.get(l.vehicleId) ?? []), l]));
-    const all = new Map<string, FuelLogStats>();
-    byVehicle.forEach(list => computeFuelStats(list).forEach((v, k) => all.set(k, v)));
-    return all;
-  }, [fuelLogs]);
-
-  const filteredFuel = useMemo(
-    () => (fuelVehicleFilter === NONE ? fuelLogs : fuelLogs.filter(l => l.vehicleId === fuelVehicleFilter)),
-    [fuelLogs, fuelVehicleFilter]
-  );
-  const fuelTotals = useMemo(() => {
-    const liters = filteredFuel.reduce((s, l) => s + l.liters, 0);
-    const value = filteredFuel.reduce((s, l) => s + l.totalValue, 0);
-    const stats = filteredFuel.map(l => fuelStats.get(l.id)).filter((x): x is FuelLogStats => !!x);
-    const km = stats.reduce((s, x) => s + x.kmSincePrev, 0);
-    const lit = stats.reduce((s, x) => s + x.litersSincePrev, 0);
-    return { liters, value, avgKml: lit > 0 ? km / lit : null };
-  }, [filteredFuel, fuelStats]);
 
   const openFuelDialog = () => {
-    const first = fuelVehicleFilter !== NONE ? vehicleById.get(fuelVehicleFilter) : activeVehicles.length === 1 ? activeVehicles[0] : undefined;
+    const first = activeVehicles.length === 1 ? activeVehicles[0] : undefined;
     setFuelForm({
       ...emptyFuelForm(), vehicleId: first?.id ?? "",
       odometer: first?.currentOdometerKm != null ? String(first.currentOdometerKm) : "",
@@ -535,105 +522,11 @@ export default function VehiclesPage() {
           </TabsContent>
 
           <TabsContent value="fuel" className="mt-4">
-            <Card>
-              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
-                <div>
-                  <CardTitle>Abastecimentos</CardTitle>
-                  <CardDescription>Pagos no cartão corporativo. O consumo (km/l) é calculado entre dois tanques cheios.</CardDescription>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Select value={fuelVehicleFilter} onValueChange={setFuelVehicleFilter}>
-                    <SelectTrigger className="w-[200px]"><SelectValue placeholder="Veículo" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE}>Todos os veículos</SelectItem>
-                      {vehicles.map(v => <SelectItem key={v.id} value={v.id}>{v.plate}{v.model ? ` · ${v.model}` : ""}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <Button onClick={openFuelDialog} disabled={activeVehicles.length === 0}>
-                    <PlusCircle className="mr-2 h-4 w-4" /> Novo abastecimento
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent>
-                {loadingFuel || loadingVehicles ? (
-                  <div className="text-center p-4">Carregando abastecimentos...</div>
-                ) : activeVehicles.length === 0 ? (
-                  <div className="text-center p-4 text-muted-foreground">Cadastre um veículo na aba &quot;Veículos&quot; para começar a registrar abastecimentos.</div>
-                ) : (
-                  <>
-                    <p className="mb-3 text-sm text-muted-foreground">
-                      {filteredFuel.length} abastecimento(s) · <span className="font-semibold text-foreground">{num1(fuelTotals.liters)} L</span> ·{" "}
-                      <span className="font-semibold text-foreground">{brl(fuelTotals.value)}</span>
-                      {fuelTotals.avgKml != null && <> · consumo médio <span className="font-semibold text-foreground">{num1(fuelTotals.avgKml)} km/l</span></>}
-                    </p>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Data</TableHead>
-                          <TableHead>Veículo</TableHead>
-                          <TableHead>Motorista</TableHead>
-                          <TableHead className="text-right">Hodômetro</TableHead>
-                          <TableHead className="text-right">Litros</TableHead>
-                          <TableHead className="text-right">Valor</TableHead>
-                          <TableHead className="text-right">R$/L</TableHead>
-                          <TableHead className="text-right">Consumo</TableHead>
-                          <TableHead>Rota</TableHead>
-                          <TableHead>Local</TableHead>
-                          <TableHead className="text-right w-[70px]">Ações</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {filteredFuel.length === 0 ? (
-                          <TableRow><TableCell colSpan={11} className="text-center text-muted-foreground">Nenhum abastecimento.</TableCell></TableRow>
-                        ) : filteredFuel.map(l => {
-                          const st = fuelStats.get(l.id);
-                          const deficit = st ? consumptionDeficit(st.kml, vehicleById.get(l.vehicleId)?.avgKml) : null;
-                          const alert = deficit != null && deficit >= CONSUMPTION_ALERT;
-                          return (
-                            <TableRow key={l.id}>
-                              <TableCell>{dayLabel(l.fuelDate)}</TableCell>
-                              <TableCell className="font-mono uppercase">{vehicleById.get(l.vehicleId)?.plate ?? "—"}</TableCell>
-                              <TableCell>{l.driverId ? driverById.get(l.driverId) ?? "—" : "—"}</TableCell>
-                              <TableCell className="text-right">{kmFmt(l.odometerKm)}</TableCell>
-                              <TableCell className="text-right">
-                                {num1(l.liters)}
-                                {!l.fullTank && <Badge variant="secondary" className="ml-1">parcial</Badge>}
-                              </TableCell>
-                              <TableCell className="text-right">{brl(l.totalValue)}</TableCell>
-                              <TableCell className="text-right">{brl(l.totalValue / l.liters)}</TableCell>
-                              <TableCell className="text-right">
-                                {st ? (
-                                  <span className={alert ? "font-semibold text-amber-600" : ""} title={`${kmFmt(st.kmSincePrev)} km com ${num1(st.litersSincePrev)} L · ${brl(st.costPerKm)}/km`}>
-                                    {alert && <AlertTriangle className="mr-1 inline h-3.5 w-3.5" />}{num1(st.kml)} km/l
-                                  </span>
-                                ) : "—"}
-                              </TableCell>
-                              <TableCell className="max-w-[160px] truncate">{l.routeId ? routeById.get(l.routeId) ?? "—" : "—"}</TableCell>
-                              <TableCell>
-                                {l.latitude != null && l.longitude != null ? (
-                                  <a
-                                    href={mapsUrl(l.latitude, l.longitude)} target="_blank" rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
-                                    title={l.locationAccuracyM != null ? `Precisão do GPS: ${Math.round(l.locationAccuracyM)} m` : undefined}
-                                  >
-                                    <MapPin className="h-3.5 w-3.5" /> Ver no mapa
-                                  </a>
-                                ) : "—"}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <Button variant="ghost" size="icon" title="Excluir" onClick={() => setFuelToDelete(l)}>
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+            <FuelControl
+              vehicles={vehicles} fuelLogs={fuelLogs} driverNames={driverById} routeNames={routeById}
+              loading={loadingFuel || loadingVehicles} canAdd={activeVehicles.length > 0}
+              onAdd={openFuelDialog} onDelete={setFuelToDelete}
+            />
           </TabsContent>
 
           <TabsContent value="maintenance" className="mt-4">
@@ -701,7 +594,7 @@ export default function VehiclesPage() {
 
       {/* Cadastro / edição de veículo */}
       <Dialog open={vehicleDialogOpen} onOpenChange={setVehicleDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingVehicle ? "Editar veículo" : "Cadastrar veículo"}</DialogTitle>
             <DialogDescription>Placa e hodômetro atual são a base do controle de km.</DialogDescription>
@@ -729,7 +622,7 @@ export default function VehiclesPage() {
                 </Select>
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="v-kml">Consumo (km/l)</Label>
+                <Label htmlFor="v-kml">{vehicleForm.fuelType === "flex" ? "Gasolina (km/l)" : "Consumo (km/l)"}</Label>
                 <Input id="v-kml" inputMode="decimal" value={vehicleForm.avgKml} onChange={e => setVehicleForm(f => ({ ...f, avgKml: e.target.value }))} placeholder="10" />
               </div>
               <div className="grid gap-2">
@@ -737,6 +630,23 @@ export default function VehiclesPage() {
                 <Input id="v-odo" inputMode="numeric" value={vehicleForm.odometer} onChange={e => setVehicleForm(f => ({ ...f, odometer: e.target.value }))} placeholder="45000" />
               </div>
             </div>
+            <div className="grid grid-cols-3 gap-4">
+              {vehicleForm.fuelType === "flex" && (
+                <div className="grid gap-2">
+                  <Label htmlFor="v-kml-e">Etanol (km/l)</Label>
+                  <Input id="v-kml-e" inputMode="decimal" value={vehicleForm.avgKmlEthanol} onChange={e => setVehicleForm(f => ({ ...f, avgKmlEthanol: e.target.value }))} placeholder="7" />
+                </div>
+              )}
+              <div className="grid gap-2">
+                <Label htmlFor="v-tank">Tanque (litros)</Label>
+                <Input id="v-tank" inputMode="decimal" value={vehicleForm.tankLiters} onChange={e => setVehicleForm(f => ({ ...f, tankLiters: e.target.value }))} placeholder="55" />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="v-tol">Tolerância (%)</Label>
+                <Input id="v-tol" inputMode="decimal" value={vehicleForm.tolerance} onChange={e => setVehicleForm(f => ({ ...f, tolerance: e.target.value }))} placeholder={String(DEFAULT_TOLERANCE_PCT)} />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">Consumo pior que a referência além da tolerância, ou litros acima do tanque, viram ressalva no abastecimento.</p>
             <div className="grid gap-2">
               <Label htmlFor="v-notes">Observações</Label>
               <Input id="v-notes" value={vehicleForm.notes} onChange={e => setVehicleForm(f => ({ ...f, notes: e.target.value }))} />
