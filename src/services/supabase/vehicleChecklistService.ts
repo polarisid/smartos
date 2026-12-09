@@ -25,6 +25,16 @@ const fromDb = (row: any): VehicleChecklist => ({
 const isAlreadySaved = (error: any) => error?.code === "23505";
 
 export const vehicleChecklistService = {
+  /**
+   * Unidade do veículo. Quem não é master não tem unidade "ativa" na tela (activeUnidadeId vem vazio), mas a pasta das fotos
+   * precisa ser a unidade dele: a política do bucket recusa qualquer outra.
+   */
+  async unidadeOfVehicle(vehicleId: string): Promise<string | null> {
+    const { data, error } = await supabase.from("vehicles").select("unidade_id").eq("id", vehicleId).maybeSingle();
+    if (error) throw error;
+    return (data as { unidade_id?: string | null } | null)?.unidade_id ?? null;
+  },
+
   /** Envia uma foto e devolve o caminho. Reenviar a mesma (fila offline) não é erro. */
   async uploadPhoto(file: Blob, path: string): Promise<string> {
     const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type || "image/jpeg", upsert: false });

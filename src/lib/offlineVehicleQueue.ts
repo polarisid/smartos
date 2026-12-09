@@ -165,7 +165,9 @@ export function saveFuel(data: FuelInput, unidadeId: string | null, photos: Fuel
 /** Sobe as fotos do checklist e grava o checklist. */
 async function sendChecklist(id: string, data: ChecklistQueueData, unidadeId: string | null, photos: ChecklistPhotoSet | null): Promise<void> {
     if (!photos) throw new Error("CHECKLIST_FOTOS_PERDIDAS: as fotos não estão mais no aparelho");
-    const target = { unidadeId, vehicleId: data.vehicleId, kmLogId: data.kmLogId, phase: data.phase };
+    // Sem unidade no item (técnico/admin não têm unidade "ativa" na tela): vale a do veículo.
+    const folder = unidadeId ?? await vehicleChecklistService.unidadeOfVehicle(data.vehicleId);
+    const target = { unidadeId: folder, vehicleId: data.vehicleId, kmLogId: data.kmLogId, phase: data.phase };
     const paths: Partial<Record<ChecklistSlot, string>> = {};
     for (const slot of CHECKLIST_SLOTS) {
         const blob = photos.slots[slot.key];
@@ -176,7 +178,7 @@ async function sendChecklist(id: string, data: ChecklistQueueData, unidadeId: st
     for (const [i, extra] of photos.extras.entries()) {
         extras.push({ path: await vehicleChecklistService.uploadPhoto(extra.blob, photoPath(target, extraName(i))), ...(extra.label ? { label: extra.label } : {}) });
     }
-    await vehicleChecklistService.create({ ...data, id, photos: paths, extras }, unidadeId);
+    await vehicleChecklistService.create({ ...data, id, photos: paths, extras }, folder);
 }
 
 /**

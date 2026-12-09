@@ -170,7 +170,7 @@ export function DriverVehicleApp() {
       try {
         const c = await saveChecklist({
           vehicleId: takeVehicle.id, kmLogId: r.id, phase: "retirada", odometerKm: startKm, capturedAt: at.toISOString(), createdByName: appUser?.name,
-        }, activeUnidadeId, checklistDraftToPhotos(takeDraft));
+        }, appUser?.unidadeId ?? activeUnidadeId, checklistDraftToPhotos(takeDraft));
         queued = queued || c.queued;
       } catch (e) {
         // A retirada já está salva; só as fotos não couberam no aparelho.
@@ -252,7 +252,7 @@ export function DriverVehicleApp() {
       try {
         const c = await saveChecklist({
           vehicleId: myOpen.vehicleId, kmLogId: myOpen.id, phase: "devolucao", odometerKm: endKm, capturedAt: at.toISOString(), createdByName: appUser?.name,
-        }, activeUnidadeId, checklistDraftToPhotos(returnDraft));
+        }, appUser?.unidadeId ?? activeUnidadeId, checklistDraftToPhotos(returnDraft));
         queued = queued || c.queued;
       } catch (e) {
         // A devolução já está salva; só as fotos não couberam no aparelho.

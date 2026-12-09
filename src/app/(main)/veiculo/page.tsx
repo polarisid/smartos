@@ -165,7 +165,7 @@ export default function VehiclePage() {
       try {
         const c = await saveChecklist({
           vehicleId: vehicle.id, kmLogId: r.id, phase: "retirada", odometerKm: start, capturedAt: at.toISOString(), createdByName: appUser?.name,
-        }, activeUnidadeId, checklistDraftToPhotos(startDraft));
+        }, appUser?.unidadeId ?? activeUnidadeId, checklistDraftToPhotos(startDraft));
         queued = queued || c.queued;
       } catch (e) {
         // A saída já está salva; só as fotos não couberam no aparelho.
@@ -201,7 +201,7 @@ export default function VehiclePage() {
       try {
         const c = await saveChecklist({
           vehicleId: openLog.vehicleId, kmLogId: openLog.id, phase: "devolucao", odometerKm: end, capturedAt: at.toISOString(), createdByName: appUser?.name,
-        }, activeUnidadeId, checklistDraftToPhotos(endDraft));
+        }, appUser?.unidadeId ?? activeUnidadeId, checklistDraftToPhotos(endDraft));
         queued = queued || c.queued;
       } catch (e) {
         // A chegada já está salva; só as fotos não couberam no aparelho.
