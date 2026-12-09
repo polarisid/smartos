@@ -173,12 +173,12 @@ export function VehicleOccurrences({ vehicles, kmLogs }: { vehicles: Vehicle[]; 
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Últimas devoluções</CardTitle>
-            <CardDescription>Km final e observações feitas pelo motorista.</CardDescription>
+            <CardDescription>Km final e observações feitas pelo condutor.</CardDescription>
           </CardHeader>
           <CardContent>
-            {returns.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma devolução de motorista ainda.</p> : (
+            {returns.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma devolução de condutor ainda.</p> : (
               <Table>
-                <TableHeader><TableRow><TableHead>Veículo</TableHead><TableHead>Motorista</TableHead><TableHead className="text-right">Km rodado</TableHead><TableHead>Observação</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>Veículo</TableHead><TableHead>Condutor</TableHead><TableHead className="text-right">Km rodado</TableHead><TableHead>Observação</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {returns.map(l => {
                     const s = possessionSummary(l, now);
@@ -214,7 +214,7 @@ export function VehicleOccurrences({ vehicles, kmLogs }: { vehicles: Vehicle[]; 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="text-base">Ocorrências</CardTitle>
-              <CardDescription>Registradas pelos motoristas durante o uso do veículo.</CardDescription>
+              <CardDescription>Registradas pelos condutores durante o uso do veículo.</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={exportSheet}><FileSpreadsheet className="mr-2 h-4 w-4" /> Exportar planilha</Button>
           </div>
@@ -243,7 +243,7 @@ export function VehicleOccurrences({ vehicles, kmLogs }: { vehicles: Vehicle[]; 
             </Select>
             <div className="relative min-w-[180px] flex-1">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input className="pl-8" placeholder="Buscar placa, motorista, descrição..." value={search} onChange={e => setSearch(e.target.value)} />
+              <Input className="pl-8" placeholder="Buscar placa, condutor, descrição..." value={search} onChange={e => setSearch(e.target.value)} />
             </div>
           </div>
         </CardHeader>

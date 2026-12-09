@@ -191,7 +191,7 @@ export type FuelPerson = { key: string; label: string };
 
 /** Quem abasteceu: o motorista escolhido pelo admin; senão, quem lançou. */
 export function fuelPerson(log: VehicleFuelLog, driverNames: Map<string, string>): FuelPerson {
-  if (log.driverId) return { key: `d:${log.driverId}`, label: driverNames.get(log.driverId) ?? "Motorista removido" };
+  if (log.driverId) return { key: `d:${log.driverId}`, label: driverNames.get(log.driverId) ?? "Condutor removido" };
   if (log.createdByName) return { key: log.createdBy ? `u:${log.createdBy}` : `n:${log.createdByName}`, label: log.createdByName };
   return { key: "?", label: "Não informado" };
 }

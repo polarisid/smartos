@@ -399,7 +399,7 @@ function exportWeekToExcel(routes: Route[], weekStart: Date, weekEnd: Date) {
       rowsXml += `   </Row>\n`;
 
       rowsXml += `   <Row ss:Height="20">\n`;
-      rowsXml += `    <Cell ss:StyleID="LabelBlack"><Data ss:Type="String">MOTORISTA</Data></Cell>\n`;
+      rowsXml += `    <Cell ss:StyleID="LabelBlack"><Data ss:Type="String">CONDUTOR</Data></Cell>\n`;
       rowsXml += `    <Cell ss:StyleID="ValueWhite"><Data ss:Type="String">${escapeXml(route.driverName || '—')}</Data></Cell>\n`;
       rowsXml += `   </Row>\n`;
 
@@ -2283,7 +2283,7 @@ export default function PlanejamentoPage() {
                 </Select>
               </div>
               <div className="space-y-1.5 col-span-2 sm:col-span-2">
-                <Label>Motorista</Label>
+                <Label>Condutor</Label>
                 <Select value={editDriverId} onValueChange={setEditDriverId}>
                   <SelectTrigger><SelectValue placeholder="Selecionar..." /></SelectTrigger>
                   <SelectContent>

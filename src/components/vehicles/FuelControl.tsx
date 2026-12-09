@@ -357,7 +357,7 @@ export function FuelControl({ vehicles, fuelLogs, driverNames, routeNames, loadi
         </button>
       </div>
 
-      <SummaryTable title="Por técnico / motorista" first="Quem abasteceu" rows={byPerson} />
+      <SummaryTable title="Por condutor" first="Quem abasteceu" rows={byPerson} />
       <SummaryTable title="Por veículo" first="Placa" rows={byVehicle} />
 
       <Card>

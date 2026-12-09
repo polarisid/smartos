@@ -62,7 +62,7 @@ export default function DriverLayout({ children }: { children: React.ReactNode }
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background/95 px-4 py-3 backdrop-blur">
-        <div className="flex items-center gap-2"><Logo size={28} /><span className="font-semibold">Motorista</span></div>
+        <div className="flex items-center gap-2"><Logo size={28} /><span className="font-semibold">Condutor</span></div>
         <div className="flex items-center gap-2">
           <span className="hidden max-w-[40vw] truncate text-sm text-muted-foreground sm:inline">{appUser?.name}</span>
           <Button variant="ghost" size="sm" onClick={handleLogout}><LogOut className="mr-2 h-4 w-4" /> Sair</Button>

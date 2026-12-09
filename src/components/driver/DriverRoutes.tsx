@@ -32,7 +32,7 @@ function RouteCard({ route, mine }: { route: Route; mine: boolean }) {
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
           {day && <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" /> {day}</span>}
           {route.licensePlate && <span className="inline-flex items-center gap-1 font-mono uppercase"><Truck className="h-3.5 w-3.5" /> {route.licensePlate}</span>}
-          {route.driverName && <span className="inline-flex items-center gap-1"><User className="h-3.5 w-3.5" /> Motorista: {route.driverName}</span>}
+          {route.driverName && <span className="inline-flex items-center gap-1"><User className="h-3.5 w-3.5" /> Condutor: {route.driverName}</span>}
           {route.technicianName && <span className="inline-flex items-center gap-1"><User className="h-3.5 w-3.5" /> Técnico: {route.technicianName}</span>}
         </div>
         <Button variant="ghost" size="sm" className="h-8 justify-start px-0 text-sm" onClick={() => setOpen(o => !o)}>
@@ -86,7 +86,7 @@ export function DriverRoutes() {
         <p className="text-sm font-medium text-muted-foreground">Suas rotas ({mine.length})</p>
         {mine.length === 0 ? (
           <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-            {byLink ? "Nenhuma rota em seu nome no momento." : "Nenhuma rota em seu nome no momento. Seu login ainda não foi vinculado a um motorista: as rotas são ligadas a você pelo nome."}
+            {byLink ? "Nenhuma rota em seu nome no momento." : "Nenhuma rota em seu nome no momento. Seu login ainda não foi vinculado a um condutor: as rotas são ligadas a você pelo nome."}
           </p>
         ) : mine.map(r => <RouteCard key={r.id} route={r} mine />)}
       </section>

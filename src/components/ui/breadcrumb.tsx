@@ -11,7 +11,7 @@ const pathMap: Record<string, string> = {
   analytics: "Análise de Produtividade",
   "service-orders": "Ordens de Serviço",
   technicians: "Técnicos",
-  drivers: "Motoristas",
+  drivers: "Condutores",
   users: "Usuários",
   indicators: "Indicadores",
   codes: "Códigos",

@@ -71,7 +71,7 @@ test("filtro: situação, veículo, tipo e busca (inclui placa e motorista)", ()
 });
 
 test("erros do banco viram mensagem amigável; erro desconhecido não", () => {
-    assert.match(lib.driverErrorMessage({ message: "VEICULO_EM_USO: este veículo já está com outro motorista" }), /outro motorista/);
+    assert.match(lib.driverErrorMessage({ message: "VEICULO_EM_USO: este veículo já está com outro motorista" }), /outro condutor/);
     assert.match(lib.driverErrorMessage(new Error("MOTORISTA_COM_VEICULO: devolva")), /Devolva/);
     assert.match(lib.driverErrorMessage({ message: "OCORRENCIA_SEM_POSSE: x" }), /está com você/);
     assert.equal(lib.driverErrorMessage({ message: "algo qualquer" }), undefined);

@@ -1548,7 +1548,7 @@ function DeliveryRouteDetail({ routeId, onBack }: { routeId: string; onBack: () 
                 title: created === 1 ? "1 rota criada como rascunho" : created + " rotas criadas como rascunho",
                 description: dropped.includes("parent_route_id")
                     ? "Atenção: o banco ainda não tem a coluna do vínculo (migração 25); as rotas foram criadas, mas sem ligação com esta rota de entrega."
-                    : "Abra em Rotas para definir técnico, motorista e publicar.",
+                    : "Abra em Rotas para definir técnico, condutor e publicar.",
             });
         } catch (e: any) {
             console.error(e);

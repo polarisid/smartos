@@ -80,7 +80,7 @@ export function buildRouteEmailPayload({
   let plain = `Prezados segue rota:\n`;
   plain += `VEÍCULO: ${placa}\n`;
   plain += `TECNICO: ${tecnico}\n`;
-  plain += `MOTORISTA: ${motorista}\n`;
+  plain += `CONDUTOR: ${motorista}\n`;
   plain += `SAÍDA: ${dataSaida}\n`;
   plain += `RETORNO: ${dataRetorno}\n`;
   plain += `KM TOTAL : ${roundedTotalKm}\n`;
@@ -109,7 +109,7 @@ export function buildRouteEmailPayload({
     <p style="margin: 0 0 6px 0;">Prezados segue rota:</p>
     <p style="margin: 0;"><b>VEÍCULO:</b> ${placa}</p>
     <p style="margin: 0;"><b>TECNICO:</b> ${tecnico}</p>
-    <p style="margin: 0;"><b>MOTORISTA:</b> ${motorista}</p>
+    <p style="margin: 0;"><b>CONDUTOR:</b> ${motorista}</p>
     <p style="margin: 0;"><b>SAÍDA:</b> ${dataSaida}</p>
     <p style="margin: 0;"><b>RETORNO:</b> ${dataRetorno}</p>
     <p style="margin: 0 0 4px 0;"><b>KM TOTAL :</b> ${roundedTotalKm} km</p>

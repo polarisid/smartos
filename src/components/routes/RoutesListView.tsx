@@ -196,10 +196,10 @@ export function RoutesListView({ routes, progressOf, delays, renderActions, rend
                     </SelectContent>
                 </Select>
                 <Select value={filters.driver || ALL} onValueChange={v => setFilters(f => ({ ...f, driver: v === ALL ? "" : v }))}>
-                    <SelectTrigger className="h-8 w-[170px] text-xs"><SelectValue placeholder="Motorista" /></SelectTrigger>
+                    <SelectTrigger className="h-8 w-[170px] text-xs"><SelectValue placeholder="Condutor" /></SelectTrigger>
                     <SelectContent>
-                        <SelectItem value={ALL}>Todos os motoristas</SelectItem>
-                        <SelectItem value={NO_DRIVER}>Sem motorista</SelectItem>
+                        <SelectItem value={ALL}>Todos os condutores</SelectItem>
+                        <SelectItem value={NO_DRIVER}>Sem condutor</SelectItem>
                         {drivers.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                     </SelectContent>
                 </Select>
@@ -252,7 +252,7 @@ export function RoutesListView({ routes, progressOf, delays, renderActions, rend
                                     <SortHead k="nome">Rota</SortHead>
                                     <SortHead k="data" className="w-[80px]">Dia</SortHead>
                                     <SortHead k="tecnico">Técnico</SortHead>
-                                    <SortHead k="motorista">Motorista</SortHead>
+                                    <SortHead k="motorista">Condutor</SortHead>
                                     <SortHead k="progresso" className="w-[190px]">Progresso</SortHead>
                                     {!grouped && <TableHead>Status</TableHead>}
                                     <TableHead className="text-right">Ações</TableHead>

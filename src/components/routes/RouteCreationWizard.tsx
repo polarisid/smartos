@@ -683,7 +683,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
                 )}
                 {selectedDriver && (
                   <div className="flex justify-between gap-2 text-xs">
-                    <span className="text-sidebar-foreground/50 shrink-0">Motorista</span>
+                    <span className="text-sidebar-foreground/50 shrink-0">Condutor</span>
                     <span className="font-medium text-right truncate">{selectedDriver.name}</span>
                   </div>
                 )}
@@ -785,7 +785,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
                           </Select>
                         </div>
                         <div className="space-y-1.5">
-                          <Label>Motorista</Label>
+                          <Label>Condutor</Label>
                           <Select value={driverId} onValueChange={setDriverId}>
                             <SelectTrigger><SelectValue placeholder="Selecionar..." /></SelectTrigger>
                             <SelectContent>
@@ -1167,7 +1167,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
                     <div className="rounded-lg border p-4 space-y-2 text-sm">
                       <div className="flex justify-between"><span className="text-muted-foreground">Rota</span><span className="font-semibold">{name}</span></div>
                       <div className="flex justify-between"><span className="text-muted-foreground">Técnico</span><span>{selectedTechnician?.name || "—"}</span></div>
-                      <div className="flex justify-between"><span className="text-muted-foreground">Motorista</span><span>{selectedDriver?.name || "—"}</span></div>
+                      <div className="flex justify-between"><span className="text-muted-foreground">Condutor</span><span>{selectedDriver?.name || "—"}</span></div>
                       <div className="flex justify-between"><span className="text-muted-foreground">Placa</span><span className="font-mono">{licensePlate}</span></div>
                       <div className="flex justify-between"><span className="text-muted-foreground">Saída</span><span>{departureDate ? format(departureDate, "dd/MM/yyyy") : "—"}</span></div>
                       <div className="flex justify-between"><span className="text-muted-foreground">Retorno</span><span>{arrivalDate ? format(arrivalDate, "dd/MM/yyyy") : "—"}</span></div>

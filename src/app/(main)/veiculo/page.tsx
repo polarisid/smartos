@@ -15,10 +15,13 @@ import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { vehicleService } from "@/services/supabase/vehicleService";
 import {
-  flushVehicleQueue, pendingKmCloses, pendingKmLogs, saveKmClose, saveKmOpen, subscribeVehicleQueue,
+  flushVehicleQueue, pendingKmCloses, pendingKmLogs, saveChecklist, saveKmClose, saveKmOpen, subscribeVehicleQueue,
 } from "@/lib/offlineVehicleQueue";
 import { rentalStatus } from "@/lib/vehicleFuel";
 import { FuelEntryForm } from "@/components/vehicles/FuelEntryForm";
+import {
+  VehicleChecklistPhotos, checklistDraftMissing, checklistDraftSummary, checklistDraftToPhotos, emptyChecklistDraft, type ChecklistDraft,
+} from "@/components/vehicles/VehicleChecklistPhotos";
 import { useActiveRoutes } from "@/hooks/queries";
 import type { VehicleKmLog } from "@/lib/data";
 
@@ -89,6 +92,8 @@ export default function VehiclePage() {
   const [endOdo, setEndOdo] = useState("");
   const [kmNotes, setKmNotes] = useState("");
   const [routeId, setRouteId] = useState(NONE);
+  const [startDraft, setStartDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
+  const [endDraft, setEndDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
 
   // Rotas em andamento (as do técnico primeiro). Vêm do cache do aparelho quando não há internet.
   const { data: activeRoutes = [] } = useActiveRoutes();
@@ -113,6 +118,8 @@ export default function VehiclePage() {
     const odo = vehicle?.currentOdometerKm;
     setStartOdo(odo != null ? String(odo) : "");
     setEndOdo("");
+    setStartDraft(emptyChecklistDraft());
+    setEndDraft(emptyChecklistDraft());
     if (vehicleId) storeValue(LAST_VEHICLE_KEY, vehicleId);
   }, [vehicleId, vehicle?.currentOdometerKm]);
 
@@ -142,15 +149,32 @@ export default function VehiclePage() {
       toast({ variant: "destructive", title: "Informe o hodômetro de saída" });
       return;
     }
+    if (checklistDraftMissing(startDraft).length > 0) {
+      toast({ variant: "destructive", title: "Faltam as fotos do veículo", description: checklistDraftSummary(startDraft) });
+      return;
+    }
     setSaving(true);
     try {
+      const at = new Date();
       const r = await saveKmOpen({
-        vehicleId: vehicle.id, logDate: format(new Date(), "yyyy-MM-dd"), odometerStart: start,
+        vehicleId: vehicle.id, logDate: format(at, "yyyy-MM-dd"), odometerStart: start,
         routeId: routeId === NONE ? undefined : routeId,
         notes: kmNotes.trim() || undefined, createdByName: appUser?.name,
       }, activeUnidadeId);
+      let queued = r.queued;
+      try {
+        const c = await saveChecklist({
+          vehicleId: vehicle.id, kmLogId: r.id, phase: "retirada", odometerKm: start, capturedAt: at.toISOString(), createdByName: appUser?.name,
+        }, activeUnidadeId, checklistDraftToPhotos(startDraft));
+        queued = queued || c.queued;
+      } catch (e) {
+        // A saída já está salva; só as fotos não couberam no aparelho.
+        console.error("Checklist da saída não foi guardado", e);
+        toast({ variant: "destructive", title: "Saída salva, mas as fotos não", description: "Sem espaço para guardar as fotos. Avise o administrador." });
+      }
       setKmNotes("");
-      afterSave(r.queued, "Saída registrada!");
+      setStartDraft(emptyChecklistDraft());
+      afterSave(queued, "Saída registrada!");
     } catch (error) {
       console.error("Error saving km start:", error);
       toast({ variant: "destructive", title: "Erro ao salvar" });
@@ -165,11 +189,28 @@ export default function VehiclePage() {
       toast({ variant: "destructive", title: "Hodômetro de chegada inválido", description: `Deve ser ${kmFmt(openLog.odometerStart)} km ou mais.` });
       return;
     }
+    if (checklistDraftMissing(endDraft).length > 0) {
+      toast({ variant: "destructive", title: "Faltam as fotos do veículo", description: checklistDraftSummary(endDraft) });
+      return;
+    }
     setSaving(true);
     try {
+      const at = new Date();
       const r = await saveKmClose(openLog.id, end);
+      let queued = r.queued;
+      try {
+        const c = await saveChecklist({
+          vehicleId: openLog.vehicleId, kmLogId: openLog.id, phase: "devolucao", odometerKm: end, capturedAt: at.toISOString(), createdByName: appUser?.name,
+        }, activeUnidadeId, checklistDraftToPhotos(endDraft));
+        queued = queued || c.queued;
+      } catch (e) {
+        // A chegada já está salva; só as fotos não couberam no aparelho.
+        console.error("Checklist da chegada não foi guardado", e);
+        toast({ variant: "destructive", title: "Chegada salva, mas as fotos não", description: "Sem espaço para guardar as fotos. Avise o administrador." });
+      }
       setEndOdo("");
-      afterSave(r.queued, `Chegada registrada: ${kmFmt(end - openLog.odometerStart)} km rodados`);
+      setEndDraft(emptyChecklistDraft());
+      afterSave(queued, `Chegada registrada: ${kmFmt(end - openLog.odometerStart)} km rodados`);
     } catch (error) {
       console.error("Error saving km end:", error);
       toast({ variant: "destructive", title: "Erro ao salvar" });
@@ -251,7 +292,7 @@ export default function VehiclePage() {
                   <CardDescription>
                     {openLog
                       ? `Saiu em ${dayLabel(openLog.logDate)} com ${kmFmt(openLog.odometerStart)} km${openLog.createdByName ? ` (${openLog.createdByName})` : ""}.`
-                      : "Informe o hodômetro antes de sair."}
+                      : "Informe o hodômetro e tire as fotos do veículo antes de sair."}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-4">
@@ -264,7 +305,8 @@ export default function VehiclePage() {
                           <p className="text-sm text-muted-foreground">Km rodado: <span className="font-semibold text-foreground">{kmFmt(end - openLog.odometerStart)} km</span></p>
                         )}
                       </div>
-                      <Button className="h-12 text-base" onClick={registerEnd} disabled={saving}>{saving ? "Salvando..." : "Registrar chegada"}</Button>
+                      <VehicleChecklistPhotos draft={endDraft} onChange={setEndDraft} idPrefix="end" />
+                      <Button className="h-12 text-base" onClick={registerEnd} disabled={saving || checklistDraftMissing(endDraft).length > 0}>{saving ? "Enviando fotos..." : "Registrar chegada"}</Button>
                     </>
                   ) : (
                     <>
@@ -279,7 +321,8 @@ export default function VehiclePage() {
                         <Label htmlFor="kmnotes">Observações (opcional)</Label>
                         <Input id="kmnotes" className="h-12" value={kmNotes} onChange={e => setKmNotes(e.target.value)} />
                       </div>
-                      <Button className="h-12 text-base" onClick={registerStart} disabled={saving}>{saving ? "Salvando..." : "Registrar saída"}</Button>
+                      <VehicleChecklistPhotos draft={startDraft} onChange={setStartDraft} idPrefix="start" />
+                      <Button className="h-12 text-base" onClick={registerStart} disabled={saving || checklistDraftMissing(startDraft).length > 0}>{saving ? "Enviando fotos..." : "Registrar saída"}</Button>
                     </>
                   )}
                 </CardContent>

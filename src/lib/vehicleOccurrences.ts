@@ -150,11 +150,14 @@ export function possessionSummary(log: PossessionLog, now: Date = new Date()): {
 /** Mensagem amigável para o erro que o banco devolve nas regras do motorista. Sem regra conhecida, devolve undefined. */
 export function driverErrorMessage(error: unknown): string | undefined {
     const text = String((error as { message?: string } | null)?.message ?? error ?? "");
-    if (text.includes("VEICULO_EM_USO")) return "Este veículo já está com outro motorista. Escolha outro ou fale com o administrador.";
+    if (text.includes("VEICULO_EM_USO")) return "Este veículo já está com outro condutor. Escolha outro ou fale com o administrador.";
     if (text.includes("MOTORISTA_COM_VEICULO")) return "Você já está com um veículo. Devolva-o antes de pegar outro.";
     if (text.includes("VEICULO_INATIVO")) return "Este veículo não está disponível.";
     if (text.includes("OCORRENCIA_SEM_POSSE")) return "Só dá para registrar ocorrência com o veículo que está com você.";
-    if (text.includes("MOTORISTA_RETIRADA_FECHADA") || text.includes("MOTORISTA_SO_DEVOLVE")) return "Operação não permitida para o motorista.";
+    if (text.includes("CHECKLIST_SEM_POSSE")) return "O checklist só vale para o veículo que está com você.";
+    if (text.includes("CHECKLIST_INCOMPLETO")) return "Faltam fotos obrigatórias do checklist.";
+    if (text.includes("CHECKLIST_FOTOS_PERDIDAS")) return "As fotos do checklist se perderam no aparelho. Avise o administrador.";
+    if (text.includes("MOTORISTA_RETIRADA_FECHADA") || text.includes("MOTORISTA_SO_DEVOLVE")) return "Operação não permitida para o condutor.";
     return undefined;
 }
 
@@ -172,7 +175,7 @@ const SEVERITY_TONE = { alta: "red", media: "amber", baixa: "default" } as const
 export function occurrencesSheet(list: VehicleOccurrence[], vehicleLabel: (vehicleId: string) => string): SheetDef {
     return {
         name: "Ocorrências",
-        headers: ["Data", "Veículo", "Motorista", "Tipo", "Gravidade", "Descrição", "Km", "Situação", "Resolvida em", "Tratada por", "Solução"],
+        headers: ["Data", "Veículo", "Condutor", "Tipo", "Gravidade", "Descrição", "Km", "Situação", "Resolvida em", "Tratada por", "Solução"],
         widths: [16, 14, 20, 20, 11, 50, 10, 12, 16, 18, 40],
         rows: sortOccurrences(list).map(o => ({
             values: [

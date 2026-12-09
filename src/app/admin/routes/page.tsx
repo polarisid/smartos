@@ -1393,10 +1393,10 @@ function RouteForm({
                         </div>
 
                         <div className="space-y-2">
-                            <Label htmlFor="driverId">Motorista (Opcional)</Label>
+                            <Label htmlFor="driverId">Condutor (Opcional)</Label>
                             <Select value={driverId} onValueChange={setDriverId}>
                                 <SelectTrigger>
-                                    <SelectValue placeholder="Selecione um motorista" />
+                                    <SelectValue placeholder="Selecione um condutor" />
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="none">Nenhum</SelectItem>
@@ -3008,7 +3008,7 @@ export default function RoutesPage() {
         }
 
         const HEADERS = [
-            "OS Nro.", "Nome da Rota", "Código da Rota", "Data de Saída", "Técnico", "Motorista", "ASC Job No.",
+            "OS Nro.", "Nome da Rota", "Código da Rota", "Data de Saída", "Técnico", "Condutor", "ASC Job No.",
             "Nome Consumidor", "Cidade", "Bairro", "Modelo", "Tipo de Parada",
             "Data Planejada", "Status da OS", "Motivo Pendência", "Situação da Rota",
         ];

@@ -55,7 +55,7 @@ export default function DriversPage() {
       try { setLogins((await userService.getAll()).filter(u => u.role === 'driver')); } catch { setLogins([]); }
     } catch (error) {
       console.error("Error fetching drivers:", error);
-      toast({ variant: "destructive", title: "Erro ao carregar dados", description: "Não foi possível buscar os motoristas." });
+      toast({ variant: "destructive", title: "Erro ao carregar dados", description: "Não foi possível buscar os condutores." });
     } finally {
       setIsLoading(false);
     }
@@ -84,7 +84,7 @@ export default function DriversPage() {
     }
     
     if (formMode === 'add' && isMaster && !activeUnidadeId) {
-      toast({ variant: "destructive", title: "Selecione uma unidade", description: "Escolha uma unidade no seletor no topo antes de cadastrar o motorista." });
+      toast({ variant: "destructive", title: "Selecione uma unidade", description: "Escolha uma unidade no seletor no topo antes de cadastrar o condutor." });
       return;
     }
     
@@ -92,10 +92,10 @@ export default function DriversPage() {
     try {
       if (formMode === 'add') {
         await driverService.create(formData, activeUnidadeId);
-        toast({ title: "Motorista Cadastrado!" });
+        toast({ title: "Condutor Cadastrado!" });
       } else if (selectedDriver) {
         await driverService.update(selectedDriver.id, formData);
-        toast({ title: "Motorista Atualizado!" });
+        toast({ title: "Condutor Atualizado!" });
       }
       
       await fetchData();
@@ -115,7 +115,7 @@ export default function DriversPage() {
     try {
       await driverService.remove(selectedDriver.id);
       setDrivers(prev => prev.filter(d => d.id !== selectedDriver.id));
-      toast({ title: "Motorista Excluído!" });
+      toast({ title: "Condutor Excluído!" });
       setIsDeleteDialogOpen(false);
       setSelectedDriver(null);
     } catch (error) {
@@ -130,20 +130,20 @@ export default function DriversPage() {
     <>
       <div className="flex flex-col gap-6 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold">Gerenciar Motoristas</h1>
+          <h1 className="text-2xl font-bold">Gerenciar Condutores</h1>
           <Button onClick={() => handleOpenFormDialog('add')}>
-            <PlusCircle className="mr-2 h-4 w-4" /> Cadastrar Motorista
+            <PlusCircle className="mr-2 h-4 w-4" /> Cadastrar Condutor
           </Button>
         </div>
 
         <Card>
           <CardHeader>
-            <CardTitle>Lista de Motoristas</CardTitle>
-            <CardDescription>Visualize, adicione e gerencie os motoristas.</CardDescription>
+            <CardTitle>Lista de Condutores</CardTitle>
+            <CardDescription>Visualize, adicione e gerencie os condutores.</CardDescription>
           </CardHeader>
           <CardContent>
             {isLoading ? (
-              <div className="text-center p-4">Carregando motoristas...</div>
+              <div className="text-center p-4">Carregando condutores...</div>
             ) : (
               <Table>
                 <TableHeader>
@@ -181,14 +181,14 @@ export default function DriversPage() {
       <Dialog open={isFormDialogOpen} onOpenChange={setIsFormDialogOpen}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle>{formMode === 'add' ? 'Cadastrar Novo Motorista' : 'Editar Motorista'}</DialogTitle>
+            <DialogTitle>{formMode === 'add' ? 'Cadastrar Novo Condutor' : 'Editar Condutor'}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-4 py-4">
             <div className="space-y-2">
               <Label htmlFor="driver-name">Nome</Label>
               <Input
                 id="driver-name"
-                placeholder="Nome do motorista"
+                placeholder="Nome do condutor"
                 value={formData.name}
                 onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
               />
@@ -203,7 +203,7 @@ export default function DriversPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label>Login do motorista (opcional)</Label>
+              <Label>Login do condutor (opcional)</Label>
               <Select value={formData.user_id ?? 'none'} onValueChange={(v) => setFormData(prev => ({ ...prev, user_id: v === 'none' ? null : v }))}>
                 <SelectTrigger><SelectValue placeholder="Sem login" /></SelectTrigger>
                 <SelectContent>
@@ -216,7 +216,7 @@ export default function DriversPage() {
                     })}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">Com o login vinculado, as rotas deste motorista aparecem como &quot;suas&quot; no app dele. Crie o login em Usuários, com a função Motorista.</p>
+              <p className="text-xs text-muted-foreground">Com o login vinculado, as rotas deste condutor aparecem como &quot;suas&quot; no app dele. Crie o login em Usuários, com a função Condutor.</p>
             </div>
           </div>
           <DialogFooter>
@@ -234,7 +234,7 @@ export default function DriversPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Você tem certeza?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta ação excluirá permanentemente o motorista <span className="font-bold mx-1">{selectedDriver?.name}</span>.
+              Esta ação excluirá permanentemente o condutor <span className="font-bold mx-1">{selectedDriver?.name}</span>.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

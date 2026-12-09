@@ -107,7 +107,7 @@ export default function UnidadesPage() {
                 <CardContent className="text-sm space-y-1.5 text-muted-foreground">
                     <p><strong className="text-foreground">1.</strong> Escolha a unidade no seletor do topo do menu (você, master, vê todas).</p>
                     <p><strong className="text-foreground">2.</strong> Em <strong>Configurações</strong>, informe o endereço-base: as rotas e o custo de deslocamento partem dele.</p>
-                    <p><strong className="text-foreground">3.</strong> Em <strong>Técnicos</strong> (e <strong>Motoristas</strong> e <strong>Veículos</strong>), cadastre a equipe da unidade.</p>
+                    <p><strong className="text-foreground">3.</strong> Em <strong>Técnicos</strong> (e <strong>Condutores</strong> e <strong>Veículos</strong>), cadastre a equipe da unidade.</p>
                     <p><strong className="text-foreground">4.</strong> Em <strong>Usuários</strong>, crie o login do admin e de cada técnico escolhendo esta unidade.</p>
                 </CardContent>
             </Card>

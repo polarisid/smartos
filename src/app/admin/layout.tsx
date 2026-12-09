@@ -243,7 +243,7 @@ const NAV_GROUPS = [
     label: "Cadastros",
     items: [
       { href: '/admin/technicians', label: 'Técnicos', Icon: UsersIcon, tooltip: 'Técnicos' },
-      { href: '/admin/drivers', label: 'Motoristas', Icon: Truck, tooltip: 'Motoristas' },
+      { href: '/admin/drivers', label: 'Condutores', Icon: Truck, tooltip: 'Condutores' },
       { href: '/admin/vehicles', label: 'Veículos e Km', Icon: Car, tooltip: 'Veículos e controle de km rodado' },
       { href: '/admin/estoque', label: 'Ferramentas e Insumos', Icon: Package, tooltip: 'Ferramentas e insumos: estoque, entregas aos técnicos e devoluções', newUntil: '2027-01-15' },
       { href: '/admin/unidades', label: 'Unidades', Icon: Building2, tooltip: 'Unidades (só master)' },

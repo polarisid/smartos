@@ -28,6 +28,7 @@ import { routeService } from "@/services/supabase/routeService";
 import { useAuth } from "@/context/AuthContext";
 import { VehicleMaintenance } from "@/components/vehicles/VehicleMaintenance";
 import { VehicleOccurrences } from "@/components/vehicles/VehicleOccurrences";
+import { VehicleChecklists } from "@/components/vehicles/VehicleChecklists";
 
 const FUEL_LABELS: Record<VehicleFuelType, string> = {
   gasolina: "Gasolina", etanol: "Etanol", flex: "Flex", diesel: "Diesel", gnv: "GNV", eletrico: "Elétrico",
@@ -442,7 +443,8 @@ export default function VehiclesPage() {
             <TabsTrigger value="km">Km rodado</TabsTrigger>
             <TabsTrigger value="fuel">Abastecimentos</TabsTrigger>
             <TabsTrigger value="maintenance">Manutenção</TabsTrigger>
-            <TabsTrigger value="drivers">Motoristas e ocorrências</TabsTrigger>
+            <TabsTrigger value="drivers">Condutores e ocorrências</TabsTrigger>
+            <TabsTrigger value="checklist">Checklist (fotos)</TabsTrigger>
             <TabsTrigger value="vehicles">Veículos</TabsTrigger>
           </TabsList>
 
@@ -481,7 +483,7 @@ export default function VehiclesPage() {
                         <TableRow>
                           <TableHead>Data</TableHead>
                           <TableHead>Veículo</TableHead>
-                          <TableHead>Motorista</TableHead>
+                          <TableHead>Condutor</TableHead>
                           <TableHead>Rota</TableHead>
                           <TableHead className="text-right">Saída</TableHead>
                           <TableHead className="text-right">Chegada</TableHead>
@@ -535,6 +537,10 @@ export default function VehiclesPage() {
 
           <TabsContent value="drivers" className="mt-4">
             <VehicleOccurrences vehicles={vehicles} kmLogs={logs} />
+          </TabsContent>
+
+          <TabsContent value="checklist" className="mt-4">
+            <VehicleChecklists vehicles={vehicles} kmLogs={logs} />
           </TabsContent>
 
           <TabsContent value="vehicles" className="mt-4">
@@ -723,7 +729,7 @@ export default function VehiclesPage() {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
-                <Label>Motorista</Label>
+                <Label>Condutor</Label>
                 <Select value={logForm.driverId} onValueChange={v => setLogForm(f => ({ ...f, driverId: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -848,7 +854,7 @@ export default function VehiclesPage() {
                 </Select>
               </div>
               <div className="grid gap-2">
-                <Label>Motorista</Label>
+                <Label>Condutor</Label>
                 <Select value={fuelForm.driverId} onValueChange={v => setFuelForm(f => ({ ...f, driverId: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>

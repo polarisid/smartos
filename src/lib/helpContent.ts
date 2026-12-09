@@ -70,7 +70,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         steps: [
             "“Nova Rota de Entrega”: dê um nome e cole a planilha de OS. Ela não aparece para os técnicos.",
             "Na tabela, defina o Dia de cada OS (ou marque várias e use “Programar para este dia”). Dá para ordenar por qualquer coluna e combinar filtros (situação, garantia, cidade, bairro, turno).",
-            "“Criar rotas dos dias” cria um rascunho por dia, já roteirizado. Abra em Rotas para definir técnico e motorista e publicar.",
+            "“Criar rotas dos dias” cria um rascunho por dia, já roteirizado. Abra em Rotas para definir técnico e condutor e publicar.",
             "Rastreio das peças: digitado na rota mãe ou na filha, ele aparece nas duas. “Sincronizar rastreios” põe tudo em dia de uma vez.",
             "“Salvar como padrão” guarda seus filtros, colunas e ordenação para as próximas vezes.",
         ],
@@ -170,7 +170,7 @@ export const HELP_SECTIONS: HelpSection[] = [
             "Outra forma de dar baixa: em “Como contar o consumo” escolha “Por peça lançada na rota” e informe o código da peça. Toda vez que essa peça for lançada numa OS da rota do técnico, o consumo dele aumenta (a quantidade da peça conta). Precisa da migration 42 no banco.",
             "A entrega é sempre registrada, mesmo acima do saldo: o estoque fica negativo e aparece em vermelho.",
             "Item que já teve movimentação não pode ser apagado: desative-o. Lançamento errado pode ser apagado e o estoque volta ao que era.",
-            "O técnico só solicita (não retira sozinho) e devolve as ferramentas dele pelo celular, com ou sem internet. Precisa da migration 43. Motorista não tem acesso.",
+            "O técnico só solicita (não retira sozinho) e devolve as ferramentas dele pelo celular, com ou sem internet. Precisa da migration 43. O login de condutor não tem acesso.",
         ],
     },
     {

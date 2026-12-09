@@ -16,7 +16,10 @@ import { useToast } from "@/hooks/use-toast";
 import { vehicleService } from "@/services/supabase/vehicleService";
 import { vehicleOccurrenceService } from "@/services/supabase/vehicleOccurrenceService";
 import {
-  flushVehicleQueue, pendingKmLogs, pendingKmReturns, pendingOccurrences, saveKmClose, saveKmOpen, saveOccurrence, subscribeVehicleQueue,
+  VehicleChecklistPhotos, checklistDraftMissing, checklistDraftSummary, checklistDraftToPhotos, emptyChecklistDraft, type ChecklistDraft,
+} from "@/components/vehicles/VehicleChecklistPhotos";
+import {
+  flushVehicleQueue, pendingKmLogs, pendingKmReturns, pendingOccurrences, saveChecklist, saveKmClose, saveKmOpen, saveOccurrence, subscribeVehicleQueue,
 } from "@/lib/offlineVehicleQueue";
 import {
   OCCURRENCE_CATEGORIES, OCCURRENCE_SEVERITIES, categoryLabel, cleanDescription, driverErrorMessage, formatDuration, possessionSummary,
@@ -132,6 +135,9 @@ export function DriverVehicleApp() {
   const [takeId, setTakeId] = useState<string | null>(null);
   const [takeKm, setTakeKm] = useState("");
   const [takeNotes, setTakeNotes] = useState("");
+  // As fotos ficam guardadas se o condutor fechar a tela sem querer; só zeram ao trocar de veículo ou depois de salvar.
+  const [takeDraft, setTakeDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
+  const [takeDraftFor, setTakeDraftFor] = useState<string | null>(null);
   const takeVehicle = takeId ? vehicleById.get(takeId) : undefined;
   const startKm = toInt(takeKm);
   const startBelow = takeVehicle?.currentOdometerKm != null && startKm !== undefined && !Number.isNaN(startKm) && startKm < takeVehicle.currentOdometerKm;
@@ -140,12 +146,17 @@ export function DriverVehicleApp() {
     const v = vehicleById.get(id);
     setTakeKm(v?.currentOdometerKm != null ? String(v.currentOdometerKm) : "");
     setTakeNotes("");
+    if (takeDraftFor !== id) { setTakeDraft(emptyChecklistDraft()); setTakeDraftFor(id); }
     setTakeId(id);
   };
   const confirmTake = async () => {
     if (!takeVehicle || !uid) return;
     if (startKm === undefined || Number.isNaN(startKm) || startKm < 0) {
       toast({ variant: "destructive", title: "Informe o km atual do veículo" });
+      return;
+    }
+    if (checklistDraftMissing(takeDraft).length > 0) {
+      toast({ variant: "destructive", title: "Faltam as fotos do veículo", description: checklistDraftSummary(takeDraft) });
       return;
     }
     setSaving(true);
@@ -155,8 +166,21 @@ export function DriverVehicleApp() {
         vehicleId: takeVehicle.id, logDate: format(at, "yyyy-MM-dd"), odometerStart: startKm, notes: takeNotes.trim() || undefined,
         createdByName: appUser?.name, createdBy: uid, takenAt: at.toISOString(),
       }, activeUnidadeId);
+      let queued = r.queued;
+      try {
+        const c = await saveChecklist({
+          vehicleId: takeVehicle.id, kmLogId: r.id, phase: "retirada", odometerKm: startKm, capturedAt: at.toISOString(), createdByName: appUser?.name,
+        }, activeUnidadeId, checklistDraftToPhotos(takeDraft));
+        queued = queued || c.queued;
+      } catch (e) {
+        // A retirada já está salva; só as fotos não couberam no aparelho.
+        console.error("Checklist da retirada não foi guardado", e);
+        toast({ variant: "destructive", title: "Retirada salva, mas as fotos não", description: "Sem espaço para guardar as fotos. Avise o administrador." });
+      }
       setTakeId(null);
-      afterSave(r.queued, `Você pegou o ${takeVehicle.plate}. Boa viagem!`);
+      setTakeDraft(emptyChecklistDraft());
+      setTakeDraftFor(null);
+      afterSave(queued, `Você pegou o ${takeVehicle.plate}. Boa viagem!`);
     } catch (e) {
       fail(e, "Erro ao registrar a retirada");
     } finally {
@@ -205,6 +229,7 @@ export function DriverVehicleApp() {
   const [returnOpen, setReturnOpen] = useState(false);
   const [returnKm, setReturnKm] = useState("");
   const [returnNotes, setReturnNotes] = useState("");
+  const [returnDraft, setReturnDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
   const endKm = toInt(returnKm);
   const endValid = !!myOpen && endKm !== undefined && !Number.isNaN(endKm) && endKm >= myOpen.odometerStart;
   const openReturn = () => { setReturnKm(""); setReturnNotes(""); setReturnOpen(true); };
@@ -214,12 +239,29 @@ export function DriverVehicleApp() {
       toast({ variant: "destructive", title: "Km final inválido", description: `Deve ser ${kmFmt(myOpen.odometerStart)} km ou mais.` });
       return;
     }
+    if (checklistDraftMissing(returnDraft).length > 0) {
+      toast({ variant: "destructive", title: "Faltam as fotos do veículo", description: checklistDraftSummary(returnDraft) });
+      return;
+    }
     setSaving(true);
     try {
       const rodado = endKm - myOpen.odometerStart;
-      const r = await saveKmClose(myOpen.id, endKm, { returnedAt: new Date().toISOString(), returnNotes: returnNotes.trim() || undefined });
+      const at = new Date();
+      const r = await saveKmClose(myOpen.id, endKm, { returnedAt: at.toISOString(), returnNotes: returnNotes.trim() || undefined });
+      let queued = r.queued;
+      try {
+        const c = await saveChecklist({
+          vehicleId: myOpen.vehicleId, kmLogId: myOpen.id, phase: "devolucao", odometerKm: endKm, capturedAt: at.toISOString(), createdByName: appUser?.name,
+        }, activeUnidadeId, checklistDraftToPhotos(returnDraft));
+        queued = queued || c.queued;
+      } catch (e) {
+        // A devolução já está salva; só as fotos não couberam no aparelho.
+        console.error("Checklist da devolução não foi guardado", e);
+        toast({ variant: "destructive", title: "Devolução salva, mas as fotos não", description: "Sem espaço para guardar as fotos. Avise o administrador." });
+      }
       setReturnOpen(false);
-      afterSave(r.queued, `Veículo devolvido: ${kmFmt(rodado)} km rodados`);
+      setReturnDraft(emptyChecklistDraft());
+      afterSave(queued, `Veículo devolvido: ${kmFmt(rodado)} km rodados`);
     } catch (e) {
       fail(e, "Erro ao registrar a devolução");
     } finally {
@@ -241,7 +283,7 @@ export function DriverVehicleApp() {
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-4">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold"><Car className="h-6 w-6" /> Olá, {appUser?.name?.split(" ")[0] || "motorista"}</h1>
+        <h1 className="flex items-center gap-2 text-2xl font-bold"><Car className="h-6 w-6" /> Olá, {appUser?.name?.split(" ")[0] || "condutor"}</h1>
         <p className="text-sm text-muted-foreground">
           {myOpen ? "Você está com um veículo. Registre ocorrências e devolva quando terminar." : "Escolha o veículo que vai pegar e informe o km atual."}
         </p>
@@ -350,7 +392,7 @@ export function DriverVehicleApp() {
 
       {/* Pegar */}
       <Dialog open={!!takeId} onOpenChange={o => { if (!o) setTakeId(null); }}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Pegar {takeVehicle?.plate}</DialogTitle>
             <DialogDescription>{takeVehicle?.model || "Confirme o km marcado no painel agora."}</DialogDescription>
@@ -367,10 +409,11 @@ export function DriverVehicleApp() {
               <Label htmlFor="take-notes">Observações (opcional)</Label>
               <Textarea id="take-notes" rows={2} placeholder="Estado do veículo ao pegar: risco, combustível, pneus..." value={takeNotes} onChange={e => setTakeNotes(e.target.value)} />
             </div>
+            <VehicleChecklistPhotos draft={takeDraft} onChange={setTakeDraft} idPrefix="take" />
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setTakeId(null)}>Cancelar</Button>
-            <Button onClick={confirmTake} disabled={saving}>{saving ? "Salvando..." : "Confirmar retirada"}</Button>
+            <Button onClick={confirmTake} disabled={saving || checklistDraftMissing(takeDraft).length > 0}>{saving ? "Enviando fotos..." : "Confirmar retirada"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -421,7 +464,7 @@ export function DriverVehicleApp() {
 
       {/* Devolver */}
       <Dialog open={returnOpen} onOpenChange={setReturnOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Devolver {myVehicle?.plate}</DialogTitle>
             <DialogDescription>Informe o km que está no painel agora.</DialogDescription>
@@ -443,13 +486,14 @@ export function DriverVehicleApp() {
               <Label htmlFor="ret-notes">Observações (opcional)</Label>
               <Textarea id="ret-notes" rows={3} placeholder="Como o veículo ficou, pendências, combustível..." value={returnNotes} onChange={e => setReturnNotes(e.target.value)} />
             </div>
+            <VehicleChecklistPhotos draft={returnDraft} onChange={setReturnDraft} idPrefix="return" />
             {myOccurrences.length > 0 && (
               <p className="text-xs text-muted-foreground">{myOccurrences.length} ocorrência(s) registrada(s) nesta saída seguem para o administrador.</p>
             )}
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setReturnOpen(false)}>Cancelar</Button>
-            <Button onClick={confirmReturn} disabled={saving || !endValid}>{saving ? "Salvando..." : "Confirmar devolução"}</Button>
+            <Button onClick={confirmReturn} disabled={saving || !endValid || checklistDraftMissing(returnDraft).length > 0}>{saving ? "Enviando fotos..." : "Confirmar devolução"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

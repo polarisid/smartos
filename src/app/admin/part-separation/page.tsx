@@ -627,7 +627,7 @@ function PartsSummary({ routes, serviceOrders }: { routes: Route[], serviceOrder
             // ── Linha de metadados ──
             const metaItems: [string, string][] = [
                 ['Técnico', route.technicianName || '—'],
-                ['Motorista', route.driverName || '—'],
+                ['Condutor', route.driverName || '—'],
                 ['Saída', departureDate ? departureDate.toLocaleDateString('pt-BR') : createdAtDate.toLocaleDateString('pt-BR')],
                 ['Total de itens', String(totalItems)],
                 ['Usadas', String(usedCount)],
@@ -1359,7 +1359,7 @@ export default function PartSeparationPage() {
         );
         const metaItems: [string, string][] = [
             ['Técnico', route.technicianName || '—'],
-            ['Motorista', route.driverName || '—'],
+            ['Condutor', route.driverName || '—'],
             ['Criada em', createdAtDate.toLocaleDateString('pt-BR')],
             ['Saída', departureDate ? departureDate.toLocaleDateString('pt-BR') : '—'],
             ['Total de itens', String(totalParts)],

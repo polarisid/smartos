@@ -230,7 +230,7 @@ export default function UsersPage() {
         admin: 'Admin',
         technician: 'Técnico',
         counter_technician: 'Técnico de Balcão',
-        driver: 'Motorista',
+        driver: 'Condutor',
         master: 'Master'
     };
 
@@ -332,7 +332,7 @@ export default function UsersPage() {
                                     <SelectItem value="admin">Admin</SelectItem>
                                     <SelectItem value="technician">Técnico</SelectItem>
                                     <SelectItem value="counter_technician">Técnico de Balcão</SelectItem>
-                                    <SelectItem value="driver">Motorista (só pega/devolve veículo)</SelectItem>
+                                    <SelectItem value="driver">Condutor (só pega/devolve veículo)</SelectItem>
                                     <SelectItem value="master">Master (vê todas as unidades)</SelectItem>
                                 </SelectContent>
                             </Select>
@@ -387,7 +387,7 @@ export default function UsersPage() {
                                     <SelectItem value="admin">Admin</SelectItem>
                                     <SelectItem value="technician">Técnico</SelectItem>
                                     <SelectItem value="counter_technician">Técnico de Balcão</SelectItem>
-                                    <SelectItem value="driver">Motorista (só pega/devolve veículo)</SelectItem>
+                                    <SelectItem value="driver">Condutor (só pega/devolve veículo)</SelectItem>
                                     <SelectItem value="master">Master (vê todas as unidades)</SelectItem>
                                 </SelectContent>
                             </Select>
