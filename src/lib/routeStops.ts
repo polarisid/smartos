@@ -24,6 +24,25 @@ function visitIso(text?: string): string {
     return parseGspnDate(t) ?? "";
 }
 
+type DatedStop = { serviceOrder?: string; firstVisitDate?: string; isReallocated?: boolean };
+
+/**
+ * OS cuja data de visita foi alterada nesta gravação (antes -> depois), com a data nova em "aaaa-mm-dd".
+ * Só OS que já estavam na rota: a que acabou de entrar traz a data do GSPN, que não é uma programação.
+ * Realocadas e datas que não dá para entender ficam de fora.
+ */
+export function changedVisitDays(before: DatedStop[], after: DatedStop[]): Map<string, string> {
+    const old = new Map<string, string>();
+    for (const s of before) if (s.serviceOrder && !s.isReallocated) old.set(s.serviceOrder, visitIso(s.firstVisitDate));
+    const out = new Map<string, string>();
+    for (const s of after) {
+        if (!s.serviceOrder || s.isReallocated || !old.has(s.serviceOrder)) continue;
+        const iso = visitIso(s.firstVisitDate);
+        if (iso && iso !== old.get(s.serviceOrder)) out.set(s.serviceOrder, iso);
+    }
+    return out;
+}
+
 /** OS (número) -> nomes das rotas para onde ela foi realocada, juntando as marcas de todas as rotas. */
 export function reallocationTargets(
     routes: { stops?: { serviceOrder?: string; isReallocated?: boolean; reallocatedToRouteName?: string }[] }[],

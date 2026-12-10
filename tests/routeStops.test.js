@@ -55,3 +55,21 @@ test("stopVisitDay: a data de atendimento é a da OS, não a saída da rota", ()
     assert.equal(stopVisitDay({ parentRouteId: "p" }, { firstVisitDate: "01/11/2026" }, saida), "2026-12-07");
     assert.equal(stopVisitDay({ parentRouteId: "p", arrivalDate: new Date(2026, 11, 10) }, { firstVisitDate: "09/12/2026" }, saida), "2026-12-09");
 });
+
+test("data de visita alterada: só OS que já estavam na rota, ignorando realocadas e datas inválidas", () => {
+    const { changedVisitDays } = loadTs("src/lib/routeStops.ts");
+    const before = [
+        { serviceOrder: "1", firstVisitDate: "09/12/2026" },
+        { serviceOrder: "2", firstVisitDate: "09/12/2026" },
+        { serviceOrder: "3", firstVisitDate: "09/12/2026" },
+        { serviceOrder: "4", firstVisitDate: "09/12/2026" },
+    ];
+    const after = [
+        { serviceOrder: "1", firstVisitDate: "11/12/2026" },
+        { serviceOrder: "2", firstVisitDate: "2026-12-09" },
+        { serviceOrder: "3", firstVisitDate: "12/12/2026", isReallocated: true },
+        { serviceOrder: "4", firstVisitDate: "" },
+        { serviceOrder: "5", firstVisitDate: "11/12/2026" },
+    ];
+    assert.deepEqual([...changedVisitDays(before, after)], [["1", "2026-12-11"]]);
+});

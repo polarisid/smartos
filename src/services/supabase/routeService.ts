@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { type Route } from "@/lib/data";
 import { warmPhones } from "@/services/warmPhones";
 import { OPEN_ROUTES_FILTER, chunk, fetchAllRows, routesSinceFilter, stopsWithAnyOrderFilter } from "@/lib/routeQueries";
+import { changedVisitDays } from "@/lib/routeStops";
 
 // A rota foi alterada por outra pessoa entre abrir e salvar.
 export class RouteConflictError extends Error {
@@ -165,9 +166,12 @@ export const routeService = {
   // expectedUpdatedAt: só grava se a rota ainda estiver como a pessoa abriu (controle de
   // edição simultânea, exige a coluna updated_at - migração 21). Recusa com RouteConflictError.
   // Devolve o novo updated_at (só quando o controle está ativo).
-  async update(id: string, data: Partial<Route>, opts?: { expectedUpdatedAt?: string | null }): Promise<string | null> {
+  // syncDeliveryDays (padrão ligado): data de visita alterada numa rota comum vira o dia programado da OS nas rotas de
+  // entrega (ver syncDeliveryDays). As gravações internas, que só mexem em rastreio ou dia, desligam.
+  async update(id: string, data: Partial<Route>, opts?: { expectedUpdatedAt?: string | null; syncDeliveryDays?: boolean }): Promise<string | null> {
     const dbData = this.mapToDb(data as Route);
     const guarded = !!opts?.expectedUpdatedAt;
+    const before = data.stops && opts?.syncDeliveryDays !== false ? await this.readForDaySync(id) : null;
     for (let attempt = 0; attempt < 5; attempt++) {
       let query = supabase.from('routes').update(dbData).eq('id', id);
       if (guarded) query = query.eq('updated_at', opts!.expectedUpdatedAt as string);
@@ -177,9 +181,44 @@ export const routeService = {
       if (col) { delete dbData[col]; droppedColumns.add(col); continue; }
       if (error) throw error;
       if (guarded && (!rows || (rows as any[]).length === 0)) throw new RouteConflictError();
+      // A rota já foi salva: se a rota de entrega não puder ser atualizada agora, não faz o salvamento parecer falha.
+      if (before) await this.syncDeliveryDays(before, data.stops!).catch(e => console.warn('Não foi possível levar a data para a rota de entrega', e));
       return guarded ? ((rows as any[])[0]?.updated_at ?? null) : null;
     }
     throw new Error('Não foi possível atualizar a rota.');
+  },
+
+  /** Paradas e unidade da rota antes de gravar (null = rota de entrega ou leitura falhou: nada a sincronizar). */
+  async readForDaySync(id: string): Promise<{ unidadeId: string | null; stops: Route['stops'] } | null> {
+    const { data, error } = await supabase.from('routes').select('kind, unidade_id, stops').eq('id', id).maybeSingle();
+    if (error || !data || data.kind === 'delivery') return null;
+    return { unidadeId: data.unidade_id ?? null, stops: data.stops || [] };
+  },
+
+  /**
+   * A data de visita mudou numa rota comum: a OS passa a ter esse dia programado nas rotas de entrega (não canceladas)
+   * que a levam, para a tela da rota de entrega mostrar o mesmo dia.
+   */
+  async syncDeliveryDays(before: { unidadeId: string | null; stops: Route['stops'] }, after: Route['stops']): Promise<void> {
+    const days = changedVisitDays(before.stops || [], after || []);
+    if (days.size === 0) return;
+    const rows: any[] = [];
+    for (const group of chunk(Array.from(days.keys()), ORDERS_PER_QUERY)) {
+      let query = supabase.from('routes').select('*').eq('kind', 'delivery').or(stopsWithAnyOrderFilter(group));
+      if (before.unidadeId) query = query.eq('unidade_id', before.unidadeId);
+      const { data, error } = await query;
+      if (error) throw error;
+      rows.push(...(data || []));
+    }
+    const seen = new Set<string>();
+    for (const route of rows.map(this.mapFromDb)) {
+      if (seen.has(route.id) || route.isCanceled) continue;
+      seen.add(route.id);
+      const patches = (route.stops || [])
+        .filter(s => !s.isReallocated && days.has(s.serviceOrder) && s.plannedDay !== days.get(s.serviceOrder))
+        .map(s => ({ serviceOrder: s.serviceOrder, fields: { plannedDay: days.get(s.serviceOrder) } }));
+      if (patches.length > 0) await this.patchStopFields(route.id, patches);
+    }
   },
 
   /**
@@ -219,7 +258,7 @@ export const routeService = {
       if (written === 0) return { route: latest, written: 0 };
 
       try {
-        await this.update(routeId, { stops }, { expectedUpdatedAt: latest.updatedAt || null });
+        await this.update(routeId, { stops }, { expectedUpdatedAt: latest.updatedAt || null, syncDeliveryDays: false });
         const result = { route: { ...latest, stops }, written };
         if (opts?.propagate !== false) {
           // Melhor esforço: a gravação principal já deu certo; falha aqui não pode desfazê-la.
@@ -250,7 +289,7 @@ export const routeService = {
         return next;
       });
       try {
-        await this.update(routeId, { stops }, { expectedUpdatedAt: latest.updatedAt || null });
+        await this.update(routeId, { stops }, { expectedUpdatedAt: latest.updatedAt || null, syncDeliveryDays: false });
         return { ...latest, stops };
       } catch (e) {
         if (e instanceof RouteConflictError) continue;
