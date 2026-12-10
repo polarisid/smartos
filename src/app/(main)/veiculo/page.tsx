@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -24,7 +24,7 @@ import {
   VehicleChecklistPhotos, checklistDraftMissing, checklistDraftSummary, checklistDraftToPhotos, emptyChecklistDraft, type ChecklistDraft,
 } from "@/components/vehicles/VehicleChecklistPhotos";
 import { useActiveRoutes } from "@/hooks/queries";
-import type { VehicleKmLog } from "@/lib/data";
+import type { Route, VehicleKmLog } from "@/lib/data";
 
 const LAST_VEHICLE_KEY = "smartos_last_vehicle_v1";
 const NONE = "none";
@@ -122,16 +122,23 @@ export default function VehiclePage() {
   const [startDraft, setStartDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
   const [endDraft, setEndDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
 
-  // Rotas em andamento. O técnico só vê as dele; admin/master (que não são técnicos) veem todas, as dele primeiro.
+  // Rotas em andamento: as do usuário primeiro; depois as outras da unidade, as de saída mais perto de hoje antes.
+  // As outras precisam aparecer: o auxiliar vai na rota de outro técnico e não tem rota no nome dele.
   // Vêm do cache do aparelho quando não há internet.
   const { data: activeRoutes = [] } = useActiveRoutes();
-  const onlyOwnRoutes = appUser?.role === "technician" || appUser?.role === "counter_technician";
-  const routeOptions = useMemo(() => {
-    const mine = (r: { technicianId?: string }) => r.technicianId === appUser?.uid;
-    return onlyOwnRoutes
-      ? activeRoutes.filter(mine)
-      : [...activeRoutes].sort((a, b) => Number(mine(b)) - Number(mine(a)));
-  }, [activeRoutes, appUser?.uid, onlyOwnRoutes]);
+  const { myRoutes, otherRoutes } = useMemo(() => {
+    const now = Date.now();
+    // departureDate pode vir como texto do cache do aparelho.
+    const distance = (r: Route) => {
+      const t = r.departureDate ? new Date(r.departureDate).getTime() : NaN;
+      return Number.isNaN(t) ? Infinity : Math.abs(t - now);
+    };
+    return {
+      myRoutes: activeRoutes.filter(r => r.technicianId === appUser?.uid),
+      otherRoutes: activeRoutes.filter(r => r.technicianId !== appUser?.uid).sort((a, b) => distance(a) - distance(b)),
+    };
+  }, [activeRoutes, appUser?.uid]);
+  const routeOptions = useMemo(() => [...myRoutes, ...otherRoutes], [myRoutes, otherRoutes]);
   const routeNameById = useMemo(() => new Map(activeRoutes.map(r => [r.id, r.name])), [activeRoutes]);
 
   // Já vem com a rota quando só há uma atribuída ao técnico (ou uma com a placa do veículo selecionado).
@@ -317,7 +324,18 @@ export default function VehiclePage() {
               <SelectTrigger className="h-12 text-base"><SelectValue placeholder="Sem rota" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={NONE}>Sem rota</SelectItem>
-                {routeOptions.map(r => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}
+                {myRoutes.length > 0 && (
+                  <SelectGroup>
+                    <SelectLabel>Suas rotas</SelectLabel>
+                    {myRoutes.map(r => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}
+                  </SelectGroup>
+                )}
+                {otherRoutes.length > 0 && (
+                  <SelectGroup>
+                    <SelectLabel>{myRoutes.length > 0 ? "Outras rotas da unidade" : "Rotas da unidade (vai como auxiliar?)"}</SelectLabel>
+                    {otherRoutes.map(r => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}
+                  </SelectGroup>
+                )}
               </SelectContent>
             </Select>
           </div>
