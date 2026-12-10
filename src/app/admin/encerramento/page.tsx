@@ -16,7 +16,7 @@ import { useCodes, useTechnicians } from "@/hooks/queries";
 import { useToast } from "@/hooks/use-toast";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
-  buildClosingSummary, buildServiceOrderText, closingPartsForOrder, findRecentDuplicates, indexStopsBySO, warrantyTypeFor,
+  buildClosingSummary, buildServiceOrderText, closingPartsForOrder, findRecentDuplicates, indexStopsBySO, parseReplacedParts, warrantyTypeFor,
   type ClosingPart,
 } from "@/lib/orderClosing";
 import type { ServiceOrder, TechnicalReportPhoto } from "@/lib/data";
@@ -109,11 +109,16 @@ export default function OrderClosingPage() {
     queryFn: () => serviceOrderService.getByDateRange(start, end, activeUnidadeId),
     enabled: enabled && rangeOk,
   });
+  // OS do período e as OS de onde saíram peças emprestadas: só as rotas que as contêm interessam (de qualquer data).
+  const routeOrderNumbers = useMemo(() => Array.from(new Set(orders.flatMap(o => [
+    o.serviceOrderNumber,
+    ...parseReplacedParts(o.replacedPart).map(p => p.fromOrder || ""),
+  ]).filter(Boolean))).sort(), [orders]);
   // Rotas inclusive as de entrega: é nelas que ficam as peças e os códigos de rastreio.
-  const { data: routes = [], isLoading: loadingRoutes } = useQuery({
-    queryKey: ["closing-routes", ...keyBase],
-    queryFn: () => routeService.getAll(activeUnidadeId, { includeDelivery: true }),
-    enabled,
+  const { data: routes = [], isLoading: loadingRoutes, isError: errRoutes } = useQuery({
+    queryKey: ["closing-routes", ...keyBase, routeOrderNumbers],
+    queryFn: () => routeService.getByServiceOrders(routeOrderNumbers, activeUnidadeId),
+    enabled: enabled && routeOrderNumbers.length > 0,
     staleTime: 2 * 60 * 1000,
   });
   // Fotos do relatório fotográfico de cada OS do período (carregam depois da lista, que aparece sem esperar).
@@ -319,7 +324,7 @@ export default function OrderClosingPage() {
 
       {!rangeOk ? (
         <p className="text-sm text-destructive">Período inválido: a data inicial deve ser anterior à final.</p>
-      ) : errOrders ? (
+      ) : errOrders || errRoutes ? (
         <p className="text-sm text-destructive">Não foi possível carregar as ordens de serviço.</p>
       ) : loading ? (
         <p className="p-4 text-center text-sm text-muted-foreground">Carregando ordens...</p>

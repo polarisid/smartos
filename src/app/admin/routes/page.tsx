@@ -65,6 +65,8 @@ import React from "react";
 import { Progress } from "@/components/ui/progress";
 import { triggerWebhook } from "@/lib/webhook";
 import { reallocationTargets, stopVisitDay, wasReallocatedInto } from "@/lib/routeStops";
+import { SendConfirmationButton } from "@/components/routes/SendConfirmationButton";
+import { cycleMessageStatus, markMessageSent, messageStatusOf } from "@/lib/routeConfirmation";
 import { RouteCreationWizard } from "@/components/routes/RouteCreationWizard";
 import { RouteSplitPlannerWizard } from "@/components/routes/RouteSplitPlannerWizard";
 import { Wand2 } from "lucide-react";
@@ -1922,18 +1924,8 @@ function RouteForm({
                                         </Button>
                                         {(() => {
                                             // Estado efetivo (compatível com dados antigos só com confirmedByMessage)
-                                            const msgStatus: 'none' | 'sent' | 'confirmed' =
-                                                stop.messageStatus ?? (stop.confirmedByMessage ? 'confirmed' : 'none');
-                                            const cycleMessage = () => applyStopChange(cs => cs.map((s, i) => {
-                                                if (i !== index) return s;
-                                                const cur: 'none' | 'sent' | 'confirmed' = s.messageStatus ?? (s.confirmedByMessage ? 'confirmed' : 'none');
-                                                const next = cur === 'none' ? 'sent' : cur === 'sent' ? 'confirmed' : 'none';
-                                                return {
-                                                    ...s,
-                                                    messageStatus: next === 'none' ? undefined : next,
-                                                    confirmedByMessage: next === 'confirmed',
-                                                };
-                                            }));
+                                            const msgStatus = messageStatusOf(stop);
+                                            const cycleMessage = () => applyStopChange(cs => cs.map((s, i) => i === index ? cycleMessageStatus(s) : s));
                                             return (
                                                 <Button
                                                     type="button"
@@ -1958,6 +1950,11 @@ function RouteForm({
                                                 </Button>
                                             );
                                         })()}
+
+                                        <SendConfirmationButton
+                                            stop={stop}
+                                            onSent={() => applyStopChange(cs => cs.map(s => s.serviceOrder === stop.serviceOrder ? markMessageSent(s) : s))}
+                                        />
 
                                         <span className="w-px h-5 bg-border shrink-0 hidden lg:block" />
 

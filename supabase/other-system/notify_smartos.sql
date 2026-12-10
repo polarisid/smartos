@@ -15,7 +15,7 @@ begin
   -- Uma chamada por comando (não por linha): o SmartOS espera a leva terminar e sincroniza uma vez.
   perform net.http_post(
     url     := 'https://smartos-olive.vercel.app/api/external-orders/webhook',
-    headers := jsonb_build_object('Content-Type', 'application/json', 'x-webhook-secret', '<SEGREDO>'),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-webhook-secret', 'aa47f8215c6f30a0dcdb2a36a9f4168e'),
     body    := jsonb_build_object('table', TG_TABLE_NAME)
   );
   return null;

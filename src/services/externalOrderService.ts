@@ -9,7 +9,8 @@ export class ExternalOrderError extends Error {
   constructor(message: string, public code?: string, public status?: number) { super(message); }
 }
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
+/** Chamada autenticada a uma rota /api do SmartOS. */
+export async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const { data: { session } } = await supabase.auth.getSession();
   const res = await fetch(url, {
     ...init,

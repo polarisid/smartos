@@ -101,6 +101,10 @@ const serviceTypeLabels: Record<string, string> = {
   instalacao_inicial: "Instalação Inicial",
 };
 
+/** O que mostrar quando o banco recusa ou não responde a tempo. */
+const dbErrorText = (e: any): string =>
+  e?.code === '57014' ? "O banco demorou demais para responder. Tente de novo em instantes." : e?.message || "Tente de novo.";
+
 export default function ServiceOrdersPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -271,7 +275,7 @@ export default function ServiceOrdersPage() {
       setHasMore(data.hasMore);
       loadReportedFlags(orders.map(o => o.serviceOrderNumber));
     } catch (e) {
-      toast({ variant: "destructive", title: "Erro ao carregar OS" });
+      toast({ variant: "destructive", title: "Erro ao carregar OS", description: dbErrorText(e) });
     } finally {
       setIsLoading(false);
     }
@@ -296,13 +300,13 @@ export default function ServiceOrdersPage() {
       setHasMore(data.hasMore);
       loadReportedFlags(newOrders.map(o => o.serviceOrderNumber));
     } catch (e) {
-      toast({ variant: "destructive", title: "Erro ao carregar mais OS" });
+      toast({ variant: "destructive", title: "Erro ao carregar mais OS", description: dbErrorText(e) });
     } finally {
       setIsLoadingMore(false);
     }
   };
 
-  // --- SEARCH DIRECTLY IN FIRESTORE ---
+  // --- BUSCA DIRETA NO BANCO ---
   const handleSearch = async () => {
     const term = searchInput.trim();
     if (!term) {
@@ -313,7 +317,6 @@ export default function ServiceOrdersPage() {
     setSearchTerm(term);
     setIsSearching(true);
     try {
-      // Search by OS number (exact prefix match using Firestore range query)
       const results = await serviceOrderService.searchByNumber(term, activeUnidadeId);
       const mappedResults = results.map(o => ({
           ...o,
@@ -324,7 +327,7 @@ export default function ServiceOrdersPage() {
       setLastDoc(null);
       loadReportedFlags(mappedResults.map(o => o.serviceOrderNumber));
     } catch (e) {
-      toast({ variant: "destructive", title: "Erro na busca", description: "Verifique se o índice do Firestore está configurado." });
+      toast({ variant: "destructive", title: "Erro na busca", description: dbErrorText(e) });
     } finally {
       setIsSearching(false);
     }

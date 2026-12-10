@@ -222,8 +222,8 @@ export default function AdminEstoquePage() {
   // Insumos que dão baixa por peça lançada na rota precisam das rotas dos técnicos.
   const usesRoutes = items.some(i => i.kind === "insumo" && !!i.usePartCode);
   const { data: routes = [], isLoading: loadingRoutes } = useQuery({
-    queryKey: ["stock-consumption-routes", ...keyBase],
-    queryFn: () => routeService.getAll(activeUnidadeId),
+    queryKey: ["stock-consumption-routes", ...keyBase, since?.toISOString() ?? null],
+    queryFn: () => routeService.getAll(activeUnidadeId, { since: since! }),
     enabled: enabled && !!since && usesRoutes,
   });
   const consumption = useMemo(() => consumptionReport(items, movements, orders, routes), [items, movements, orders, routes]);

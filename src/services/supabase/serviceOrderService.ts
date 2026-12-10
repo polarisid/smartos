@@ -5,7 +5,7 @@ export const serviceOrderService = {
   async getPaginated(pageSize: number = 10, offset: number = 0, statusFilter?: 'abertas' | 'fechadas', unidadeId?: string | null): Promise<{ orders: ServiceOrder[], lastDoc: any, hasMore: boolean }> {
     let query = supabase
       .from('service_orders')
-      .select('*', { count: 'exact' })
+      .select('*')
       .order('date', { ascending: false });
 
     if (statusFilter === 'abertas') {
@@ -15,16 +15,18 @@ export const serviceOrderService = {
     }
 
     if (unidadeId) query = query.eq('unidade_id', unidadeId);
-    query = query.range(offset, offset + pageSize - 1);
+    // Pede uma linha a mais só para saber se há próxima página. Contar o total (count: 'exact') obrigava o banco a
+    // conferir a permissão em todas as OS da unidade a cada abertura da tela.
+    query = query.range(offset, offset + pageSize);
 
-    const { data, count, error } = await query;
+    const { data, error } = await query;
 
     if (error) throw error;
 
-    const hasMore = count ? (offset + pageSize < count) : false;
+    const hasMore = (data || []).length > pageSize;
 
     // Convert from snake_case to camelCase
-    const orders = data.map(this.mapFromDb);
+    const orders = (data || []).slice(0, pageSize).map(this.mapFromDb);
 
     return {
       orders,
@@ -278,17 +280,19 @@ export const serviceOrderService = {
   },
 
   async searchByNumber(prefix: string, unidadeId?: string | null): Promise<ServiceOrder[]> {
-    let query = supabase
-      .from('service_orders')
-      .select('*')
-      .ilike('service_order_number', `${prefix}%`)
-      .order('date', { ascending: false })
-      .limit(20);
-    if (unidadeId) query = query.eq('unidade_id', unidadeId);
-    const { data, error } = await query;
-
-    if (error) throw error;
-    return data.map(this.mapFromDb);
+    const run = async (exact: boolean) => {
+      let query = supabase.from('service_orders').select('*').order('date', { ascending: false }).limit(20);
+      query = exact ? query.eq('service_order_number', prefix) : query.ilike('service_order_number', `${prefix}%`);
+      if (unidadeId) query = query.eq('unidade_id', unidadeId);
+      const { data, error } = await query;
+      if (error) throw error;
+      return data || [];
+    };
+    // Número completo primeiro: a igualdade vai direto na OS. A busca pelo começo (ilike) passa por todas as OS da
+    // unidade, então só roda quando o número exato não existe.
+    let rows = await run(true);
+    if (rows.length === 0) rows = await run(false);
+    return rows.map(this.mapFromDb);
   },
 
   // OS lançadas com peça "de outra OS" (marca "[da OS N]" em peça trocada): serve para a OS de origem mostrar o que cedeu.

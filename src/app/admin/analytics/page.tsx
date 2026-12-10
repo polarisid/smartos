@@ -63,8 +63,7 @@ export default function AnalyticsPage() {
         const fetchData = async () => {
             try {
                 // 1. Fetch Active Routes
-                const allRoutes = await routeService.getAll(activeUnidadeId);
-                const activeRoutes = allRoutes.filter(r => r.isActive);
+                const activeRoutes = await routeService.getActiveRoutes(activeUnidadeId);
                 
                 if (!isMounted) return;
                 setRoutes(activeRoutes);

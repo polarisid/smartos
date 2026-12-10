@@ -38,6 +38,7 @@ export function StopSummaryCard({
   onSetVisitDate,
   onToggleCall,
   onToggleMessage,
+  onMessageSent,
   lastVisit = null,
   lastVisitTechnicianName,
   lastVisitTotal = 1,
@@ -51,6 +52,7 @@ export function StopSummaryCard({
   onSetVisitDate: (date: string) => void;
   onToggleCall: () => void;
   onToggleMessage: () => void;
+  onMessageSent?: () => void;
   lastVisit?: ServiceOrder | null;
   lastVisitTechnicianName?: string;
   lastVisitTotal?: number;
@@ -112,6 +114,7 @@ export function StopSummaryCard({
           onSetTurn={onSetTurn}
           onToggleCall={onToggleCall}
           onToggleMessage={onToggleMessage}
+          onMessageSent={onMessageSent}
         />
 
         <div className="flex items-center gap-1.5 px-2.5 pb-2">

@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { type Route } from "@/lib/data";
 import { warmPhones } from "@/services/warmPhones";
+import { OPEN_ROUTES_FILTER, chunk, fetchAllRows, routesSinceFilter, stopsWithAnyOrderFilter } from "@/lib/routeQueries";
 
 // A rota foi alterada por outra pessoa entre abrir e salvar.
 export class RouteConflictError extends Error {
@@ -20,6 +21,22 @@ function missingColumnOf(error: any, dbData: Record<string, unknown>): string | 
   return col && col in dbData ? col : null;
 }
 
+// Quantas OS vão em cada consulta por OS (limite do tamanho da URL) e a partir de quantas compensa ler tudo.
+const ORDERS_PER_QUERY = 40;
+const MAX_ORDERS_LOOKUP = 600;
+const PARALLEL_QUERIES = 4;
+
+export type RouteListFilter = {
+  includeDelivery?: boolean;
+  /** Só ativas e rascunhos. */
+  openOnly?: boolean;
+  /** Abertas (de qualquer idade) mais as criadas, planejadas ou com saída a partir desta data. */
+  since?: Date;
+  /** Só pela data de criação: a partir de / antes de. */
+  createdSince?: Date;
+  createdBefore?: Date;
+};
+
 export const routeService = {
   /** Campos que não foram gravados desde a última chamada porque falta a coluna no banco (limpa a lista). */
   consumeSchemaWarnings(): string[] {
@@ -30,23 +47,67 @@ export const routeService = {
 
   // Rotas de entrega ficam de fora por padrão (não são rotas de atendimento: duplicariam OS nos painéis);
   // a Conferência de Peças pede com includeDelivery.
-  async getAll(unidadeId?: string | null, opts?: { includeDelivery?: boolean }): Promise<Route[]> {
-    let query = supabase.from('routes').select('*').order('created_at', { ascending: false });
-    if (unidadeId) query = query.eq('unidade_id', unidadeId);
-    const { data, error } = await query;
-
-    if (error) throw error;
-    const routes = data.map(this.mapFromDb);
+  // Sem período traz o histórico inteiro (paginado, vários MB): as telas devem pedir só o que mostram.
+  async getAll(unidadeId?: string | null, opts?: RouteListFilter): Promise<Route[]> {
+    const rows = await fetchAllRows<any>((from, to) => {
+      let query = supabase.from('routes').select('*').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+      if (unidadeId) query = query.eq('unidade_id', unidadeId);
+      if (opts?.openOnly) query = query.or(OPEN_ROUTES_FILTER);
+      if (opts?.since) query = query.or(routesSinceFilter(opts.since));
+      if (opts?.createdSince) query = query.gte('created_at', opts.createdSince.toISOString());
+      if (opts?.createdBefore) query = query.lt('created_at', opts.createdBefore.toISOString());
+      return query;
+    });
+    const routes = rows.map(this.mapFromDb);
     return opts?.includeDelivery ? routes : routes.filter(r => r.kind !== 'delivery');
   },
 
+  /** Todas as rotas (inclusive de entrega) que têm alguma destas OS nas paradas, de qualquer data. */
+  async getByServiceOrders(serviceOrders: string[], unidadeId?: string | null): Promise<Route[]> {
+    const numbers = Array.from(new Set(serviceOrders.filter(Boolean)));
+    if (numbers.length === 0) return [];
+    if (numbers.length > MAX_ORDERS_LOOKUP) return this.getAll(unidadeId, { includeDelivery: true });
+
+    const found = new Map<string, Route>();
+    for (const batch of chunk(chunk(numbers, ORDERS_PER_QUERY), PARALLEL_QUERIES)) {
+      const results = await Promise.all(batch.map(group => fetchAllRows<any>((from, to) => {
+        let query = supabase.from('routes').select('*').or(stopsWithAnyOrderFilter(group)).order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+        if (unidadeId) query = query.eq('unidade_id', unidadeId);
+        return query;
+      })));
+      results.flat().forEach(row => found.set(row.id, this.mapFromDb(row)));
+    }
+    return Array.from(found.values()).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  },
+
+  /** Só id, nome e criação de todas as rotas (sem as paradas, que são quase todo o peso). Sem as de entrega. */
+  async getNames(unidadeId?: string | null): Promise<Array<Pick<Route, 'id' | 'name' | 'createdAt'>>> {
+    const load = (columns: string) => fetchAllRows<any>((from, to) => {
+      let query = supabase.from('routes').select(columns).order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+      if (unidadeId) query = query.eq('unidade_id', unidadeId);
+      return query as any;
+    });
+    // Coluna `kind` ainda não existe (migração 25 pendente): não há rotas de entrega para tirar.
+    const rows = await load('id, name, created_at, kind').catch(error => {
+      if (error?.code === '42703') return load('id, name, created_at');
+      throw error;
+    });
+    return rows.filter(r => r.kind !== 'delivery').map(r => ({ id: r.id, name: r.name, createdAt: new Date(r.created_at) }));
+  },
+
   async getDeliveryRoutes(unidadeId?: string | null): Promise<Route[]> {
-    let query = supabase.from('routes').select('*').eq('kind', 'delivery').order('created_at', { ascending: false });
-    if (unidadeId) query = query.eq('unidade_id', unidadeId);
-    const { data, error } = await query;
-    // Coluna ainda não existe (migração 25 pendente): não há rotas de entrega.
-    if (error) { if ((error as any).code === '42703') return []; throw error; }
-    return (data || []).map(this.mapFromDb);
+    try {
+      const rows = await fetchAllRows<any>((from, to) => {
+        let query = supabase.from('routes').select('*').eq('kind', 'delivery').order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+        if (unidadeId) query = query.eq('unidade_id', unidadeId);
+        return query;
+      });
+      return rows.map(this.mapFromDb);
+    } catch (error: any) {
+      // Coluna ainda não existe (migração 25 pendente): não há rotas de entrega.
+      if (error?.code === '42703') return [];
+      throw error;
+    }
   },
 
   // O banco já tem a coluna `kind` (migração 25)? Sem ela, uma "rota de entrega" nasceria como rota comum.
@@ -303,21 +364,21 @@ export const routeService = {
   },
 
   async getActiveRoutes(unidadeId?: string | null): Promise<Route[]> {
-    let query = supabase.from('routes').select('*').eq('is_active', true).order('created_at', { ascending: false });
-    if (unidadeId) query = query.eq('unidade_id', unidadeId);
-    const { data, error } = await query;
-
-    if (error) throw error;
-    return data.map(this.mapFromDb).filter(r => r.kind !== 'delivery');
+    const rows = await fetchAllRows<any>((from, to) => {
+      let query = supabase.from('routes').select('*').eq('is_active', true).order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+      if (unidadeId) query = query.eq('unidade_id', unidadeId);
+      return query;
+    });
+    return rows.map(this.mapFromDb).filter(r => r.kind !== 'delivery');
   },
 
   async getDraftRoutes(unidadeId?: string | null): Promise<Route[]> {
-    let query = supabase.from('routes').select('*').eq('is_draft', true).order('planned_date', { ascending: true });
-    if (unidadeId) query = query.eq('unidade_id', unidadeId);
-    const { data, error } = await query;
-
-    if (error) throw error;
-    return (data || []).map(this.mapFromDb);
+    const rows = await fetchAllRows<any>((from, to) => {
+      let query = supabase.from('routes').select('*').eq('is_draft', true).order('planned_date', { ascending: true }).order('id', { ascending: true }).range(from, to);
+      if (unidadeId) query = query.eq('unidade_id', unidadeId);
+      return query;
+    });
+    return rows.map(this.mapFromDb);
   },
 
   async publishRoute(id: string, plannedDate?: Date): Promise<void> {

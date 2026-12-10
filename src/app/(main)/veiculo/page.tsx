@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { AlertTriangle, Car, CloudUpload, Flag, Fuel, Gauge } from "lucide-react";
+import { AlertTriangle, Car, CloudUpload, Flag, Fuel, Gauge, History, KeyRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -18,6 +18,7 @@ import {
   flushVehicleQueue, pendingKmCloses, pendingKmLogs, saveChecklist, saveKmClose, saveKmOpen, subscribeVehicleQueue,
 } from "@/lib/offlineVehicleQueue";
 import { rentalStatus } from "@/lib/vehicleFuel";
+import { possessionSummary, takenAtDate } from "@/lib/vehicleOccurrences";
 import { FuelEntryForm } from "@/components/vehicles/FuelEntryForm";
 import {
   VehicleChecklistPhotos, checklistDraftMissing, checklistDraftSummary, checklistDraftToPhotos, emptyChecklistDraft, type ChecklistDraft,
@@ -31,6 +32,7 @@ const NONE = "none";
 const kmFmt = (n: number) => n.toLocaleString("pt-BR");
 const toInt = (s: string) => (s.trim() === "" ? undefined : Math.round(Number(s.replace(",", "."))));
 const dayLabel = (iso: string) => format(new Date(`${iso}T12:00:00`), "dd/MM");
+const when = (d: Date) => format(d, "dd/MM 'às' HH:mm");
 
 function readStored(key: string): string {
   try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
@@ -56,6 +58,29 @@ export default function VehiclePage() {
     queryKey: ["vehicles", ...keyBase], queryFn: () => vehicleService.getAll(activeUnidadeId), enabled,
   });
   const activeVehicles = useMemo(() => vehicles.filter(v => v.isActive), [vehicles]);
+
+  // Uso aberto por este usuário, em qualquer veículo (o do servidor ou o lançado neste aparelho e ainda não enviado).
+  const { data: myServerOpen = [] } = useQuery({
+    queryKey: ["vehicle-km-logs", ...keyBase, "mine-open"],
+    queryFn: () => vehicleService.getKmLogs(activeUnidadeId, { createdBy: appUser!.uid, onlyOpen: true, limit: 5 }),
+    enabled,
+  });
+  const myOpen = useMemo(() => {
+    void queueTick;
+    const closes = pendingKmCloses();
+    const local = pendingKmLogs().filter(l => l.odometerEnd == null && !closes.has(l.id)).reverse();
+    return [...local, ...myServerOpen.filter(l => !closes.has(l.id))][0];
+  }, [myServerOpen, queueTick]);
+  const myVehicle = myOpen ? activeVehicles.find(v => v.id === myOpen.vehicleId) : undefined;
+  const [tab, setTab] = useState("km");
+
+  // Quem está com um veículo abre a tela já nele (uma vez; depois pode trocar à vontade).
+  const pickedMine = useRef(false);
+  useEffect(() => {
+    if (pickedMine.current || !myVehicle) return;
+    pickedMine.current = true;
+    setVehicleId(myVehicle.id);
+  }, [myVehicle]);
 
   // Lembra do último veículo usado; se só há um, já vem selecionado.
   useEffect(() => {
@@ -87,6 +112,8 @@ export default function VehiclePage() {
     return out;
   }, [serverLogs, vehicleId, queueTick]);
   const openLog = logs.find(l => l.odometerEnd == null);
+  // O uso aberto deste veículo é do próprio usuário? (lançado neste aparelho e ainda sem envio também conta)
+  const openIsMine = !!openLog && (openLog.id === myOpen?.id || (!!appUser?.uid && openLog.createdBy === appUser.uid));
 
   const [startOdo, setStartOdo] = useState("");
   const [endOdo, setEndOdo] = useState("");
@@ -95,12 +122,16 @@ export default function VehiclePage() {
   const [startDraft, setStartDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
   const [endDraft, setEndDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
 
-  // Rotas em andamento (as do técnico primeiro). Vêm do cache do aparelho quando não há internet.
+  // Rotas em andamento. O técnico só vê as dele; admin/master (que não são técnicos) veem todas, as dele primeiro.
+  // Vêm do cache do aparelho quando não há internet.
   const { data: activeRoutes = [] } = useActiveRoutes();
-  const routeOptions = useMemo(
-    () => [...activeRoutes].sort((a, b) => Number(b.technicianId === appUser?.uid) - Number(a.technicianId === appUser?.uid)),
-    [activeRoutes, appUser?.uid]
-  );
+  const onlyOwnRoutes = appUser?.role === "technician" || appUser?.role === "counter_technician";
+  const routeOptions = useMemo(() => {
+    const mine = (r: { technicianId?: string }) => r.technicianId === appUser?.uid;
+    return onlyOwnRoutes
+      ? activeRoutes.filter(mine)
+      : [...activeRoutes].sort((a, b) => Number(mine(b)) - Number(mine(a)));
+  }, [activeRoutes, appUser?.uid, onlyOwnRoutes]);
   const routeNameById = useMemo(() => new Map(activeRoutes.map(r => [r.id, r.name])), [activeRoutes]);
 
   // Já vem com a rota quando só há uma atribuída ao técnico (ou uma com a placa do veículo selecionado).
@@ -157,7 +188,7 @@ export default function VehiclePage() {
     try {
       const at = new Date();
       const r = await saveKmOpen({
-        vehicleId: vehicle.id, logDate: format(at, "yyyy-MM-dd"), odometerStart: start,
+        vehicleId: vehicle.id, logDate: format(at, "yyyy-MM-dd"), odometerStart: start, takenAt: at.toISOString(),
         routeId: routeId === NONE ? undefined : routeId,
         notes: kmNotes.trim() || undefined, createdByName: appUser?.name,
       }, activeUnidadeId);
@@ -196,7 +227,7 @@ export default function VehiclePage() {
     setSaving(true);
     try {
       const at = new Date();
-      const r = await saveKmClose(openLog.id, end);
+      const r = await saveKmClose(openLog.id, end, { returnedAt: at.toISOString() });
       let queued = r.queued;
       try {
         const c = await saveChecklist({
@@ -210,7 +241,7 @@ export default function VehiclePage() {
       }
       setEndOdo("");
       setEndDraft(emptyChecklistDraft());
-      afterSave(queued, `Chegada registrada: ${kmFmt(end - openLog.odometerStart)} km rodados`);
+      afterSave(queued, `Veículo devolvido: ${kmFmt(end - openLog.odometerStart)} km rodados`);
     } catch (error) {
       console.error("Error saving km end:", error);
       toast({ variant: "destructive", title: "Erro ao salvar" });
@@ -226,8 +257,44 @@ export default function VehiclePage() {
     <div className="mx-auto flex max-w-xl flex-col gap-4">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold"><Car className="h-6 w-6" /> Veículo</h1>
-        <p className="text-sm text-muted-foreground">Registre a saída, a chegada e os abastecimentos. Funciona sem internet.</p>
+        <p className="text-sm text-muted-foreground">
+          {myOpen ? "Você está com um veículo. Quando terminar, efetue a devolução." : "Registre a saída, a devolução e os abastecimentos. Funciona sem internet."}
+        </p>
       </div>
+
+      {myOpen && (
+        <Card className="border-2 border-primary bg-primary/5">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              <KeyRound className="h-5 w-5 text-primary" />
+              <span className="font-mono text-2xl uppercase">{myVehicle?.plate ?? "Veículo"}</span>
+              <Badge>em sua posse</Badge>
+            </CardTitle>
+            <CardDescription>
+              {myVehicle?.model || "—"}
+              {myOpen.routeId && routeNameById.get(myOpen.routeId) ? ` · ${routeNameById.get(myOpen.routeId)}` : ""}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3">
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="rounded-md border bg-background p-3">
+                <p className="flex items-center gap-1 text-muted-foreground"><Gauge className="h-4 w-4" /> Km de saída</p>
+                <p className="text-lg font-semibold">{kmFmt(myOpen.odometerStart)} km</p>
+              </div>
+              <div className="rounded-md border bg-background p-3">
+                <p className="flex items-center gap-1 text-muted-foreground"><History className="h-4 w-4" /> Pegou</p>
+                <p className="text-lg font-semibold">{myOpen.takenAt ? when(takenAtDate(myOpen)) : dayLabel(myOpen.logDate)}</p>
+                {myOpen.takenAt && <p className="text-xs text-muted-foreground">há {possessionSummary(myOpen).label}</p>}
+              </div>
+            </div>
+            {(vehicleId !== myOpen.vehicleId || tab !== "km") && (
+              <Button className="h-12 text-base" onClick={() => { setVehicleId(myOpen.vehicleId); setTab("km"); }}>
+                <Flag className="mr-2 h-5 w-5" /> Efetuar devolução
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-2">
         <Label>Veículo</Label>
@@ -255,7 +322,7 @@ export default function VehiclePage() {
             </Select>
           </div>
 
-          <Card>
+          {(myOpen?.vehicleId !== vehicle.id || rental) && <Card>
             <CardContent className="flex flex-wrap items-center justify-between gap-2 p-4">
               <div>
                 <p className="font-mono text-lg font-bold uppercase">{vehicle.plate}</p>
@@ -274,25 +341,27 @@ export default function VehiclePage() {
                 </div>
               )}
             </CardContent>
-          </Card>
+          </Card>}
 
-          <Tabs defaultValue="km">
+          <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="km"><Flag className="mr-2 h-4 w-4" /> Saída / chegada</TabsTrigger>
+              <TabsTrigger value="km"><Flag className="mr-2 h-4 w-4" /> {openLog ? "Devolução" : "Saída"}</TabsTrigger>
               <TabsTrigger value="fuel"><Fuel className="mr-2 h-4 w-4" /> Abastecer</TabsTrigger>
             </TabsList>
 
             <TabsContent value="km" className="mt-4">
-              <Card>
+              <Card className={openIsMine ? "border-primary" : openLog ? "border-amber-500" : undefined}>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    {openLog ? "Veículo em uso" : "Registrar saída"}
-                    {openLog && <Badge variant="secondary">em uso</Badge>}
+                  <CardTitle className="flex flex-wrap items-center gap-2">
+                    {openIsMine ? "Efetuar devolução" : openLog ? `Em uso${openLog.createdByName ? ` por ${openLog.createdByName}` : ""}` : "Registrar saída"}
+                    {openIsMine ? <Badge>em sua posse</Badge> : openLog ? <Badge variant="secondary">em uso</Badge> : <Badge variant="outline">disponível</Badge>}
                   </CardTitle>
                   <CardDescription>
-                    {openLog
-                      ? `Saiu em ${dayLabel(openLog.logDate)} com ${kmFmt(openLog.odometerStart)} km${openLog.createdByName ? ` (${openLog.createdByName})` : ""}.`
-                      : "Informe o hodômetro e tire as fotos do veículo antes de sair."}
+                    {openIsMine
+                      ? `Você pegou em ${openLog!.takenAt ? when(takenAtDate(openLog!)) : dayLabel(openLog!.logDate)} com ${kmFmt(openLog!.odometerStart)} km. Informe o km de chegada e tire as fotos para devolver.`
+                      : openLog
+                        ? `Saiu em ${dayLabel(openLog.logDate)} com ${kmFmt(openLog.odometerStart)} km. Só registre a devolução se o veículo voltou para você.`
+                        : "Informe o hodômetro e tire as fotos do veículo antes de sair."}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-4">
@@ -306,7 +375,7 @@ export default function VehiclePage() {
                         )}
                       </div>
                       <VehicleChecklistPhotos draft={endDraft} onChange={setEndDraft} idPrefix="end" />
-                      <Button className="h-12 text-base" onClick={registerEnd} disabled={saving || checklistDraftMissing(endDraft).length > 0}>{saving ? "Enviando fotos..." : "Registrar chegada"}</Button>
+                      <Button className="h-12 text-base" onClick={registerEnd} disabled={saving || checklistDraftMissing(endDraft).length > 0}>{saving ? "Enviando fotos..." : openIsMine ? "Devolver veículo" : "Registrar devolução"}</Button>
                     </>
                   ) : (
                     <>

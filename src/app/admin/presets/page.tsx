@@ -28,6 +28,9 @@ import { presetService } from "@/services/supabase/presetService";
 import { usePresets, useCodes, useVisitTemplate } from "@/hooks/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
+import { RouteConfirmationTemplateCard } from "@/components/routes/RouteConfirmationTemplateCard";
+import { ChatwootInboxCard } from "@/components/routes/ChatwootInboxCard";
+import { DisparosKeyCard } from "@/components/routes/DisparosKeyCard";
 
 type CodeItem = { code: string; description: string; };
 type CodeCategory = { "TV/AV": CodeItem[]; "DA": CodeItem[]; };
@@ -291,6 +294,12 @@ export default function PresetsPage() {
                         </Button>
                     </CardFooter>
                 </Card>
+
+                <DisparosKeyCard />
+
+                <ChatwootInboxCard />
+
+                <RouteConfirmationTemplateCard />
 
                 <Card>
                     <CardHeader>

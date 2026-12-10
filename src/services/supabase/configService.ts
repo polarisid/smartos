@@ -1,3 +1,4 @@
+import { CHATWOOT_INBOX_CONFIG_ID, parseInboxId } from "@/lib/routeConfirmation";
 import { supabase } from "@/lib/supabase";
 import type { TravelCostParams, PartCostParams, RepairCenterInfo } from "@/lib/data";
 import { DEFAULT_TRAVEL_COST_PARAMS } from "@/lib/travelCost";
@@ -140,6 +141,25 @@ export const configService = {
     const { error } = await supabase
       .from('configs')
       .upsert({ id: `template_${id}`, value: { template }, ...(unidadeId ? { unidade_id: unidadeId } : {}) });
+
+    if (error) throw error;
+  },
+
+  /** Caixa de WhatsApp do Chatwoot da unidade (null = não informada). */
+  async getChatwootInbox(unidadeId?: string | null): Promise<number | null> {
+    const { data, error } = await withUnidade(
+      supabase.from('configs').select('value').eq('id', CHATWOOT_INBOX_CONFIG_ID),
+      unidadeId
+    ).maybeSingle();
+
+    if (error) throw error;
+    return parseInboxId(data?.value?.inboxId);
+  },
+
+  async setChatwootInbox(inboxId: number | null, unidadeId?: string | null): Promise<void> {
+    const { error } = await supabase
+      .from('configs')
+      .upsert({ id: CHATWOOT_INBOX_CONFIG_ID, value: { inboxId }, ...(unidadeId ? { unidade_id: unidadeId } : {}) });
 
     if (error) throw error;
   },

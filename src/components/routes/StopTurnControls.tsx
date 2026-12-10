@@ -1,6 +1,8 @@
 import { Phone, MessageSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { RouteStop } from "@/lib/data";
+import { messageStatusOf } from "@/lib/routeConfirmation";
+import { SendConfirmationButton } from "./SendConfirmationButton";
 
 /*
   StopTurnControls — rodapé de turno (M/T/C) + confirmação por ligação/mensagem
@@ -14,12 +16,16 @@ export function StopTurnControls({
   onSetTurn,
   onToggleCall,
   onToggleMessage,
+  onMessageSent,
 }: {
   stop: RouteStop;
   onSetTurn: (turn: string) => void;
   onToggleCall: () => void;
   onToggleMessage: () => void;
+  /** Informado = mostra o botão de enviar a confirmação pelo WhatsApp. */
+  onMessageSent?: () => void;
 }) {
+  const messageStatus = messageStatusOf(stop);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pb-2">
       <div className="flex items-center gap-1">
@@ -67,14 +73,21 @@ export function StopTurnControls({
           onClick={onToggleMessage}
           className={cn(
             "h-6 w-7 rounded border flex items-center justify-center transition-all",
-            stop.confirmedByMessage
+            messageStatus === 'confirmed'
               ? "bg-blue-600 text-white border-blue-600"
-              : "bg-muted/40 hover:bg-muted text-slate-600 dark:text-slate-400 border-border/50"
+              : messageStatus === 'sent'
+                ? "bg-amber-500 text-white border-amber-500"
+                : "bg-muted/40 hover:bg-muted text-slate-600 dark:text-slate-400 border-border/50"
           )}
-          title="Confirmação por Mensagem / WhatsApp"
+          title={
+            messageStatus === 'confirmed' ? "Mensagem confirmada (clique para limpar)"
+            : messageStatus === 'sent' ? "Mensagem enviada (clique para confirmar)"
+            : "Confirmação por Mensagem / WhatsApp (clique para marcar como enviada)"
+          }
         >
           <MessageSquare className="h-3.5 w-3.5" />
         </button>
+        {onMessageSent && <SendConfirmationButton stop={stop} onSent={onMessageSent} className="h-6" />}
       </div>
     </div>
   );

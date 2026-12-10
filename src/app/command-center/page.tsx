@@ -96,8 +96,7 @@ export default function CommandCenterPage() {
         const fetchData = async () => {
             try {
                 // Fetch Active Routes
-                const allRoutesData = await routeService.getAll(activeUnidadeId);
-                const activeRoutes = allRoutesData.filter(r => r.isActive);
+                const activeRoutes = await routeService.getActiveRoutes(activeUnidadeId);
 
                 if (!isMounted) return;
                 setRoutes(activeRoutes);

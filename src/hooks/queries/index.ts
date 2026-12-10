@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
 import { technicianService } from "@/services/supabase/technicianService";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
@@ -11,6 +11,7 @@ import { codeService } from "@/services/supabase/codeService";
 import { driverService } from "@/services/supabase/driverService";
 import { checklistService } from "@/services/supabase/checklistService";
 import { configService } from "@/services/supabase/configService";
+import { CONFIRMATION_TEMPLATE_ID, DEFAULT_CONFIRMATION_TEMPLATE } from "@/lib/routeConfirmation";
 
 // appUser?.uid entra em toda queryKey abaixo mesmo quando a query nem usa o uid
 // pra filtrar nada - activeUnidadeId sozinho é sempre null pra quem não é master,
@@ -108,11 +109,19 @@ export function useDraftRoutes() {
   });
 }
 
-export function useAllRoutes() {
+// Rotas (sem as de entrega) de um período: `openOnly` = ativas e rascunhos; `since` = abertas + as da data em diante;
+// filtro vazio = histórico inteiro (vários MB - só quando a pessoa pede, ex.: busca). `keepPrevious` mantém a lista
+// anterior na tela enquanto o novo período carrega (isPlaceholderData avisa).
+export function useRoutes(
+  filter: { openOnly?: boolean; since?: Date },
+  options?: { enabled?: boolean; keepPrevious?: boolean },
+) {
   const { activeUnidadeId, appUser } = useAuth();
   return useQuery({
-    queryKey: ['routes', 'all', activeUnidadeId, appUser?.uid],
-    queryFn: () => routeService.getAll(activeUnidadeId),
+    queryKey: ['routes', 'list', !!filter.openOnly, filter.since?.toISOString() ?? null, activeUnidadeId, appUser?.uid],
+    queryFn: () => routeService.getAll(activeUnidadeId, filter),
+    enabled: options?.enabled ?? true,
+    placeholderData: options?.keepPrevious ? keepPreviousData : undefined,
     staleTime: 2 * 60 * 1000,
   });
 }
@@ -192,6 +201,17 @@ export function useChecklists() {
     queryKey: ['checklists', activeUnidadeId, appUser?.uid],
     queryFn: () => checklistService.getAll(activeUnidadeId),
     staleTime: 10 * 60 * 1000,
+  });
+}
+
+/** Modelo da mensagem de confirmação de visita (editável em Presets), com o padrão quando a unidade não tem um. */
+export function useRouteConfirmationTemplate(enabled = true) {
+  const { activeUnidadeId, appUser } = useAuth();
+  return useQuery({
+    queryKey: ['route-confirmation-template', activeUnidadeId, appUser?.uid],
+    queryFn: async () => (await configService.getTextTemplate(CONFIRMATION_TEMPLATE_ID, activeUnidadeId)) || DEFAULT_CONFIRMATION_TEMPLATE,
+    enabled,
+    staleTime: 5 * 60 * 1000,
   });
 }
 

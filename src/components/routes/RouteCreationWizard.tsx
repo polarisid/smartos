@@ -36,6 +36,7 @@ import { parseRouteText } from "@/lib/parseRouteText";
 import { tagStopsWithZipMismatch, geocodeAddressText } from "@/lib/geocode";
 import { CloudOrdersPicker } from "@/components/routes/CloudOrdersPicker";
 import { optimizeRouteStopsAsync } from "@/lib/routeOptimizer";
+import { cycleMessageStatus, markMessageSent } from "@/lib/routeConfirmation";
 import { buildGoogleSummary } from "@/services/googleRouteOptimizer";
 import { fetchLegDistancesAndDurations } from "@/lib/routeLegs";
 import { buildRouteEmailPayload, copyRouteEmailToClipboard, formatLegTempo } from "@/lib/emailExport";
@@ -509,7 +510,16 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
   const handleSetTurn = (idx: number, turn: string) => setStops(prev => prev.map((s, i) => (i === idx ? { ...s, turn } : s)));
   const handleSetVisitDate = (idx: number, firstVisitDate: string) => setStops(prev => prev.map((s, i) => (i === idx ? { ...s, firstVisitDate } : s)));
   const handleToggleCall = (idx: number) => setStops(prev => prev.map((s, i) => (i === idx ? { ...s, confirmedByCall: !s.confirmedByCall } : s)));
-  const handleToggleMessage = (idx: number) => setStops(prev => prev.map((s, i) => (i === idx ? { ...s, confirmedByMessage: !s.confirmedByMessage } : s)));
+  const handleToggleMessage = (idx: number) => setStops(prev => prev.map((s, i) => (i === idx ? cycleMessageStatus(s) : s)));
+  // A mensagem já saiu para o cliente: grava no rascunho na hora, sem esperar o "Avançar".
+  const handleMessageSent = (idx: number) => {
+    const next = stops.map((s, i) => (i === idx ? markMessageSent(s) : s));
+    setStops(next);
+    if (!routeId) return;
+    routeService.update(routeId, { stops: next }).catch((e: any) =>
+      toast({ variant: "destructive", title: "Não foi possível salvar a marcação de envio", description: e.message })
+    );
+  };
 
   const handleAdvanceStep3 = async () => {
     if (!routeId) return;
@@ -1089,6 +1099,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
                                 onSetVisitDate={(date) => handleSetVisitDate(i, date)}
                                 onToggleCall={() => handleToggleCall(i)}
                                 onToggleMessage={() => handleToggleMessage(i)}
+                                onMessageSent={() => handleMessageSent(i)}
                                 lastVisit={lastVisitByOs.get(stop.serviceOrder) || null}
                                 lastVisitTechnicianName={technicians.find(t => t.id === lastVisitByOs.get(stop.serviceOrder)?.technicianId)?.name}
                                 lastVisitTotal={visitCountByOs.get(stop.serviceOrder) || 1}

@@ -12,7 +12,7 @@ import { MultiFilter } from "@/components/MultiFilter";
 import { RouteCodeTag } from "@/components/routes/RouteCodeTag";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import { useAllRoutes, useServiceOrders } from "@/hooks/queries";
+import { useRoutes, useServiceOrders } from "@/hooks/queries";
 import { routeService } from "@/services/supabase/routeService";
 import { downloadSpreadsheet, type SheetRow } from "@/lib/spreadsheetXml";
 import { routeCode } from "@/lib/routeCode";
@@ -118,7 +118,6 @@ const statusBadge = (st: string, note?: string) => {
 export default function AtendimentosPage() {
     const { appUser, activeUnidadeId } = useAuth();
     const { toast } = useToast();
-    const { data: regularRoutes = [], isLoading: loadingRoutes } = useAllRoutes();
     const { data: deliveryRoutes = [], isLoading: loadingDelivery } = useQuery({
         queryKey: ["delivery-routes", appUser?.uid, activeUnidadeId],
         queryFn: () => routeService.getDeliveryRoutes(activeUnidadeId),
@@ -130,6 +129,9 @@ export default function AtendimentosPage() {
     const [search, setSearch] = useState("");
     // Rotas finalizadas ficam de fora (milhares de OS antigas); dá para incluí-las.
     const [includeFinished, setIncludeFinished] = useState<boolean>(initial.includeFinished ?? false);
+    // Sem as finalizadas, só as abertas: o histórico inteiro só é baixado quando a pessoa pede.
+    const { data: regularRoutes = [], isLoading: loadingRoutes, isPlaceholderData: loadingHistory, isError: errRoutes } =
+        useRoutes(includeFinished ? {} : { openOnly: true }, { keepPrevious: true });
     const [fStatus, setFStatus] = useState<Set<string>>(new Set(initial.status || []));
     const [fKind, setFKind] = useState<Set<string>>(new Set(initial.kind || []));
     const [fRoute, setFRoute] = useState<Set<string>>(new Set(initial.route || []));
@@ -484,6 +486,8 @@ export default function AtendimentosPage() {
                         <input type="checkbox" checked={includeFinished} onChange={e => { setIncludeFinished(e.target.checked); setShown(PAGE); }} />
                         Incluir rotas finalizadas
                     </label>
+                    {loadingHistory && <span>Carregando rotas...</span>}
+                    {errRoutes && <span className="font-semibold text-red-600 dark:text-red-400">Não foi possível carregar as rotas. Atualize a página.</span>}
                     {hasFilters && <button type="button" onClick={clearFilters} className="text-primary hover:underline">Limpar filtros</button>}
                     <span className="ml-auto">{visible.length} de {items.length} atendimentos</span>
                 </div>

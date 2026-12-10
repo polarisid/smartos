@@ -107,7 +107,7 @@ export default function VehiclesPage() {
     queryKey: ["drivers", ...keyBase], queryFn: () => driverService.getAll(activeUnidadeId), enabled, staleTime: 5 * 60 * 1000,
   });
   const { data: routes = [] } = useQuery({
-    queryKey: ["routes-for-km", ...keyBase], queryFn: () => routeService.getAll(activeUnidadeId), enabled, staleTime: 5 * 60 * 1000,
+    queryKey: ["routes-for-km", ...keyBase], queryFn: () => routeService.getNames(activeUnidadeId), enabled, staleTime: 5 * 60 * 1000,
   });
 
   const refresh = () => {

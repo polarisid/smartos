@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Gauge, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import { startOfMonth, endOfMonth, addMonths, isWithinInterval, isAfter, format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { useTechnicians, useServiceOrders, useReturns, useAllRoutes } from "@/hooks/queries";
+import { useTechnicians, useServiceOrders, useReturns, useRoutes } from "@/hooks/queries";
 
 type SortKey = "pendingRate" | "effectiveness" | "returnRate" | "osCount" | "revenue";
 
@@ -39,10 +39,10 @@ export function TechnicianPerformanceTab() {
   const { data: technicians = [], isLoading: loadingTech } = useTechnicians();
   const { data: serviceOrders = [], isLoading: loadingSo } = useServiceOrders();
   const { data: returns = [], isLoading: loadingReturns } = useReturns();
-  const { data: allRoutes = [], isLoading: loadingRoutes } = useAllRoutes();
-  const isLoading = loadingTech || loadingSo || loadingReturns || loadingRoutes;
-
   const [month, setMonth] = useState<Date>(() => startOfMonth(new Date()));
+  // Só as rotas do mês escolhido em diante (a efetividade é por mês), não o histórico inteiro.
+  const { data: allRoutes = [], isLoading: loadingRoutes } = useRoutes({ since: month });
+  const isLoading = loadingTech || loadingSo || loadingReturns || loadingRoutes;
   const [sortKey, setSortKey] = useState<SortKey>("pendingRate");
 
   const monthStart = month;

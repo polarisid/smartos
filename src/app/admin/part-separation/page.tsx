@@ -10,7 +10,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { subDays } from "date-fns";
+import { startOfDay, subDays } from "date-fns";
+import { useQuery } from "@tanstack/react-query";
 import { routeService } from "@/services/supabase/routeService";
 import { type Route, type RouteStop, type RoutePart, type Technician, type ServiceOrder } from "@/lib/data";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
@@ -1150,12 +1151,23 @@ function OsRouteSearch() {
 
 export default function PartSeparationPage() {
     const { toast } = useToast();
-    const { activeUnidadeId } = useAuth();
+    const { activeUnidadeId, appUser } = useAuth();
     const [isLoading, setIsLoading] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [allRoutes, setAllRoutes] = useState<Route[]>([]);
-    // Todas as rotas (não só as dos últimos 30 dias): a peça pode ter saído numa rota mais antiga.
-    const [historyRoutes, setHistoryRoutes] = useState<Route[]>([]);
+    const [recentRoutes, setRecentRoutes] = useState<Route[]>([]);
+    // Início dos 30 dias mostrados na tela (dia cheio: serve de chave do cache do histórico).
+    const cutoff30Days = startOfDay(subDays(new Date(), 30));
+    // Rotas mais antigas: a peça pode ter saído numa delas. Carregam em segundo plano, depois da tela, e ficam em
+    // cache por 30 minutos - quase não mudam e são a maior parte do peso.
+    const { data: olderRoutes, isLoading: loadingHistory, isError: errHistory, refetch: retryHistory } = useQuery({
+        queryKey: ['routes', 'history', activeUnidadeId, appUser?.uid, cutoff30Days.toISOString()],
+        queryFn: async () => (await routeService.getAll(activeUnidadeId, { includeDelivery: true, createdBefore: cutoff30Days })).map(withoutReallocated),
+        enabled: !!appUser?.uid,
+        staleTime: 30 * 60 * 1000,
+        gcTime: 30 * 60 * 1000,
+    });
+    const historyRoutes = useMemo(() => [...recentRoutes, ...(olderRoutes || [])], [recentRoutes, olderRoutes]);
     const { data: serviceOrders = [], isLoading: isContextLoading } = useServiceOrders(2000);
     const [trackingCodes, setTrackingCodes] = useState<Record<string, Record<string, Record<string, string>>>>({}); // { routeId: { stopServiceOrder: { partCode: trackingCode } } }
     const [filterText, setFilterText] = useState("");
@@ -1169,11 +1181,9 @@ export default function PartSeparationPage() {
     const fetchAllData = async () => {
         setIsLoading(true);
         try {
-            const routesData = (await routeService.getAll(activeUnidadeId, { includeDelivery: true })).map(withoutReallocated);
-            const cutoff30Days = subDays(new Date(), 30);
-            const recentRoutes = routesData.filter(r => r.createdAt >= cutoff30Days);
-            setAllRoutes(recentRoutes);
-            setHistoryRoutes(routesData);
+            const routesData = (await routeService.getAll(activeUnidadeId, { includeDelivery: true, createdSince: cutoff30Days })).map(withoutReallocated);
+            setAllRoutes(routesData);
+            setRecentRoutes(routesData);
             
 
             const initialTrackingCodes: typeof trackingCodes = {};
@@ -1308,6 +1318,10 @@ export default function PartSeparationPage() {
     };
 
     const handleGeneratePdf = async (route: Route) => {
+        if (loadingHistory) {
+            toast({ title: "Carregando o histórico de rotas", description: "Aguarde alguns segundos e gere o PDF de novo: os avisos de peça que já saiu dependem dele." });
+            return;
+        }
         const jsPDF = await loadJsPdf();
         const doc = new jsPDF();
         const pageWidth = doc.internal.pageSize.getWidth();
@@ -1593,6 +1607,14 @@ export default function PartSeparationPage() {
                         </div>
                     </CardContent>
                 </Card>
+
+                {loadingHistory && <p className="text-xs text-muted-foreground">Carregando rotas antigas: os avisos de peça que já saiu ainda podem estar incompletos.</p>}
+                {errHistory && (
+                    <p className="text-sm font-semibold text-destructive">
+                        Não foi possível carregar as rotas antigas: avisos de peça que já saiu estão incompletos.{" "}
+                        <button type="button" className="underline" onClick={() => void retryHistory()}>Tentar de novo</button>
+                    </p>
+                )}
 
                 {isLoading ? (
                     <p className="text-center text-muted-foreground py-10">Carregando rotas...</p>

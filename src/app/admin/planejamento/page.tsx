@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { format, startOfWeek, addDays, addWeeks, subWeeks, isSameDay, parseISO, differenceInCalendarWeeks } from "date-fns";
+import { format, startOfWeek, startOfMonth, addDays, addWeeks, subDays, subWeeks, isSameDay, parseISO, differenceInCalendarWeeks } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import dynamic from "next/dynamic";
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -22,7 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
-import { useAllRoutes, useTechnicians, useDrivers } from "@/hooks/queries";
+import { useRoutes, useTechnicians, useDrivers } from "@/hooks/queries";
 import { routeService } from "@/services/supabase/routeService";
 import { configService } from "@/services/supabase/configService";
 import { type Route, type RouteStop } from "@/lib/data";
@@ -506,9 +506,6 @@ export default function PlanejamentoPage() {
     return true;
   };
   const queryClient = useQueryClient();
-  const { data: allRoutes = [], isLoading } = useAllRoutes();
-  // OS -> rotas abertas (ativas/rascunho) que a levam: base do aviso "Também em outra rota" nas paradas.
-  const openRouteIndex = useMemo(() => buildOpenRouteIndex(allRoutes), [allRoutes]);
   const { data: technicians = [] } = useTechnicians();
   const { data: drivers = [] } = useDrivers();
 
@@ -551,6 +548,14 @@ export default function PlanejamentoPage() {
     return addWeeks(base, weekOffset);
   }, [weekOffset]);
   const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
+
+  // Só as rotas abertas e as de perto da semana exibida (60 dias de folga: a data de visita de uma parada pode
+  // ficar longe da data da rota), arredondado para o mês para não recarregar a cada troca de semana.
+  const routesSince = startOfMonth(subDays(Math.min(weekStart.getTime(), Date.now()), 60));
+  const { data: allRoutes = [], isFetching: fetchingRoutes, isPlaceholderData: loadingPeriod, isLoading, isError: errRoutes } =
+    useRoutes({ since: routesSince }, { keepPrevious: true });
+  // OS -> rotas abertas (ativas/rascunho) que a levam: base do aviso "Também em outra rota" nas paradas.
+  const openRouteIndex = useMemo(() => buildOpenRouteIndex(allRoutes), [allRoutes]);
   const weekEnd = weekDays[6];
   
   // Selected day
@@ -699,6 +704,8 @@ export default function PlanejamentoPage() {
   }, [activeUnidadeId]);
 
   const [searchOS, setSearchOS] = useState("");
+  // A busca de OS olha o histórico inteiro, baixado só quando alguém pesquisa.
+  const { data: searchRoutes, isError: errSearch } = useRoutes({}, { enabled: searchOS.trim().length >= 4 });
 
   // Wizard de criação de rota (rascunho → otimização → turnos/datas → email → publicar)
   const [isWizardOpen, setIsWizardOpen] = useState(false);
@@ -1237,7 +1244,13 @@ export default function PlanejamentoPage() {
                   {(() => {
                     const term = searchOS.trim().toLowerCase();
                     const results: { route: Route; stop: RouteStop }[] = [];
-                    allRoutes.forEach(r => {
+                    if (errSearch) {
+                      return <p className="text-sm text-destructive p-2 text-center">Não foi possível buscar nas rotas.</p>;
+                    }
+                    if (!searchRoutes) {
+                      return <p className="text-sm text-muted-foreground p-2 text-center">Buscando em todas as rotas...</p>;
+                    }
+                    searchRoutes.forEach(r => {
                       r.stops.forEach(s => {
                         if (s.serviceOrder.toLowerCase().includes(term) || (s.ascJobNumber && s.ascJobNumber.toLowerCase().includes(term))) {
                           results.push({ route: r, stop: s });
@@ -1365,6 +1378,8 @@ export default function PlanejamentoPage() {
                 {weekOffset !== 0 && (
                   <button onClick={() => { setWeekOffset(0); setSelectedDay(null); }} className="text-[10px] text-muted-foreground hover:text-primary underline ml-1">Hoje</button>
                 )}
+                {(isLoading || (loadingPeriod && fetchingRoutes)) && <span className="text-[10px] text-muted-foreground">Carregando rotas...</span>}
+                {errRoutes && <span className="text-[10px] font-semibold text-destructive">Erro ao carregar as rotas</span>}
               </div>
             </div>
             <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg" onClick={() => { setWeekOffset(w => w + 1); setSelectedDay(null); }}>

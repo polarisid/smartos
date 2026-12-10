@@ -15,7 +15,7 @@ import { type ServiceOrder, type Technician, type Return, type Chargeback, type 
 import { startOfWeek, startOfMonth, isAfter, startOfYear, isToday, eachWeekOfInterval, endOfWeek, subWeeks, subMonths, subYears, subDays, format, startOfDay, endOfDay, isBefore, parse, isValid } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useTechnicians, useServiceOrders, useReturns, useChargebacks, useActiveRoutes, useDraftRoutes, useAllRoutes } from "@/hooks/queries";
+import { useTechnicians, useServiceOrders, useReturns, useChargebacks, useActiveRoutes, useDraftRoutes, useRoutes } from "@/hooks/queries";
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import React from "react";
 
@@ -783,7 +783,8 @@ export default function DashboardPage() {
     const { data: chargebacks = [], isLoading: loadingChar } = useChargebacks();
     const { data: activeRoutes = [], isLoading: loadingActiveRoutes } = useActiveRoutes();
     const { data: draftRoutes = [], isLoading: loadingDraftRoutes } = useDraftRoutes();
-    const { data: allRoutes = [], isLoading: loadingAllRoutes } = useAllRoutes();
+    // A efetividade de rotas olha só o último mês: não baixa o histórico inteiro.
+    const { data: allRoutes = [], isLoading: loadingAllRoutes } = useRoutes({ since: startOfDay(subMonths(new Date(), 1)) });
 
     const isLoading = loadingTech || loadingSo || loadingRet || loadingChar || loadingActiveRoutes || loadingDraftRoutes || loadingAllRoutes;
 
