@@ -76,7 +76,7 @@ export function StopTurnControls({
             messageStatus === 'confirmed'
               ? "bg-blue-600 text-white border-blue-600"
               : messageStatus === 'sent'
-                ? "bg-amber-500 text-white border-amber-500"
+                ? "bg-yellow-400 text-yellow-950 border-yellow-400"
                 : "bg-muted/40 hover:bg-muted text-slate-600 dark:text-slate-400 border-border/50"
           )}
           title={

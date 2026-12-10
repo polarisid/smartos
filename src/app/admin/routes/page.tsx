@@ -1937,7 +1937,7 @@ function RouteForm({
                                                         msgStatus === 'confirmed'
                                                             ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700 hover:text-white"
                                                             : msgStatus === 'sent'
-                                                                ? "bg-amber-500 text-white border-amber-500 hover:bg-amber-600 hover:text-white"
+                                                                ? "bg-yellow-400 text-yellow-950 border-yellow-400 hover:bg-yellow-500 hover:text-yellow-950"
                                                                 : "text-muted-foreground border-border/40 hover:bg-muted"
                                                     )}
                                                     title={
