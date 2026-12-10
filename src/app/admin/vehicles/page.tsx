@@ -29,6 +29,7 @@ import { useAuth } from "@/context/AuthContext";
 import { VehicleMaintenance } from "@/components/vehicles/VehicleMaintenance";
 import { VehicleOccurrences } from "@/components/vehicles/VehicleOccurrences";
 import { VehicleChecklists } from "@/components/vehicles/VehicleChecklists";
+import { PlannedKmCell } from "@/components/vehicles/PlannedKmCell";
 
 const FUEL_LABELS: Record<VehicleFuelType, string> = {
   gasolina: "Gasolina", etanol: "Etanol", flex: "Flex", diesel: "Diesel", gnv: "GNV", eletrico: "Elétrico",
@@ -488,12 +489,13 @@ export default function VehiclesPage() {
                           <TableHead className="text-right">Saída</TableHead>
                           <TableHead className="text-right">Chegada</TableHead>
                           <TableHead className="text-right">Km rodado</TableHead>
+                          <TableHead className="text-right" title="Distância prevista da rota (saída, paradas e chegada) e a diferença para o km rodado">Previsto da rota</TableHead>
                           <TableHead className="text-right w-[140px]">Ações</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {filteredLogs.length === 0 ? (
-                          <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Nenhum registro.</TableCell></TableRow>
+                          <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground">Nenhum registro.</TableCell></TableRow>
                         ) : filteredLogs.map(l => (
                           <TableRow key={l.id}>
                             <TableCell>{dayLabel(l.logDate)}</TableCell>
@@ -503,6 +505,7 @@ export default function VehiclesPage() {
                             <TableCell className="text-right">{kmFmt(l.odometerStart)}</TableCell>
                             <TableCell className="text-right">{l.odometerEnd != null ? kmFmt(l.odometerEnd) : <Badge variant="secondary">Em uso</Badge>}</TableCell>
                             <TableCell className="text-right font-semibold">{l.odometerEnd != null ? `${kmFmt(l.odometerEnd - l.odometerStart)} km` : "—"}</TableCell>
+                            <TableCell className="text-right"><PlannedKmCell routeId={l.routeId} drivenKm={l.odometerEnd != null ? l.odometerEnd - l.odometerStart : undefined} /></TableCell>
                             <TableCell className="text-right">
                               {l.odometerEnd == null && (
                                 <Button variant="ghost" size="icon" title="Registrar chegada" onClick={() => { setLogToClose(l); setCloseValue(""); }}>
