@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Loader2, MessageCircle, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -74,14 +74,27 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
     queryFn: () => chatwootService.campaignStatus(campaignId!, activeUnidadeId),
     enabled: !!campaignId,
     retry: false,
+    // Primeira consulta 30 s depois do envio (logo após ele a campanha ainda está começando), depois a cada 30 s
+    // até um status final; continua mesmo com a pessoa olhando outra aba (o celular, o Chatwoot...).
+    staleTime: 25000,
     refetchInterval: (q) => (q.state.data?.final || q.state.error ? false : 30000),
+    refetchIntervalInBackground: true,
   });
+  // Botão "atualizar agora": só depois de 30 s da última consulta (limite da API).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!campaignId || campaign.data?.final) return;
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, [campaignId, campaign.data?.final]);
+  const canRefreshCampaign = !!campaign.dataUpdatedAt && now - campaign.dataUpdatedAt >= 30000 && !campaign.isFetching;
 
-  // Respostas do cliente (o aviso do Chatwoot grava): atualiza a cada minuto enquanto a janela está aberta.
+  // Respostas do cliente (o aviso do Chatwoot grava no nosso banco): a cada 15 s enquanto a janela está aberta.
   const replies = useQuery({
     queryKey: ["visit-confirmations", os, activeUnidadeId],
     queryFn: () => chatwootService.confirmations(os, activeUnidadeId),
-    refetchInterval: 60000,
+    refetchInterval: 15000,
+    refetchIntervalInBackground: true,
     retry: false,
   });
   const lastReply = replies.data?.find(r => r.status !== "sent");
@@ -214,7 +227,15 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
               {campaignId && (
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   {campaign.isLoading || (campaign.data && !campaign.data.final) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                  {campaign.isError ? `Não foi possível ver a entrega: ${(campaign.error as Error).message}` : campaign.data?.summary ?? "Consultando a entrega..."}
+                  <span className="flex-1">
+                    {campaign.isError ? `Não foi possível ver a entrega: ${(campaign.error as Error).message}` : campaign.data?.summary ?? "Consultando a entrega..."}
+                    {campaign.data && !campaign.data.final && " A situação atualiza a cada 30 segundos."}
+                  </span>
+                  {campaign.data && !campaign.data.final && (
+                    <button type="button" className="shrink-0 underline disabled:no-underline disabled:opacity-50" disabled={!canRefreshCampaign} onClick={() => { campaign.refetch(); replies.refetch(); }}>
+                      Atualizar
+                    </button>
+                  )}
                 </p>
               )}
               <details>
