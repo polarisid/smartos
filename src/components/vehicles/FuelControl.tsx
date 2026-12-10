@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { AlertTriangle, Loader2, MapPin, PlusCircle, ScanSearch, Trash2 } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, Loader2, MapPin, PlusCircle, ScanSearch, Trash2, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,14 +32,41 @@ const dayLabel = (iso: string) => format(new Date(`${iso}T12:00:00`), "dd/MM/yyy
 const toDec = (s: string) => Number(s.replace(",", "."));
 
 const STATE_LABEL: Record<FuelReviewState, string> = {
-  ok: "OK", conferir: "Conferir", aguardando_ia: "Aguardando IA", aprovado: "Aprovado", reprovado: "Reprovado",
+  ok: "Sem ressalva", conferir: "Com ressalva", aguardando_ia: "Aguardando IA", aprovado: "Aprovado", reprovado: "Reprovado",
 };
 
-function StateBadge({ state }: { state: FuelReviewState }) {
-  if (state === "conferir") return <Badge className="whitespace-nowrap bg-amber-500 text-black hover:bg-amber-500"><AlertTriangle className="mr-1 h-3 w-3" />{STATE_LABEL[state]}</Badge>;
-  if (state === "reprovado") return <Badge variant="destructive">{STATE_LABEL[state]}</Badge>;
-  if (state === "aguardando_ia") return <Badge variant="outline" className="whitespace-nowrap">{STATE_LABEL[state]}</Badge>;
-  return <Badge variant="secondary">{STATE_LABEL[state]}</Badge>;
+/**
+ * Coluna "Conferência": já decidido, mostra Aprovado/Reprovado (e por quem); ainda não, mostra o botão "Analisar"
+ * (âmbar quando há ressalva) com o que a IA achou embaixo. Os dois abrem as fotos para aprovar ou reprovar.
+ */
+function ReviewCell({ log, state, flags, onOpen }: { log: VehicleFuelLog; state: FuelReviewState; flags: FuelFlag[]; onOpen: () => void }) {
+  if (state === "aprovado" || state === "reprovado") {
+    const ok = state === "aprovado";
+    return (
+      <button type="button" onClick={onOpen} className="grid justify-items-start gap-0.5 text-left" title={log.reviewNote || "Ver as fotos e a conferência"}>
+        <Badge variant={ok ? "default" : "destructive"} className={`whitespace-nowrap ${ok ? "bg-green-600 text-white hover:bg-green-600" : ""}`}>
+          {ok ? <CheckCircle2 className="mr-1 h-3 w-3" /> : <XCircle className="mr-1 h-3 w-3" />}{STATE_LABEL[state]}
+        </Badge>
+        {log.reviewedByName && <span className="whitespace-nowrap text-xs text-muted-foreground">por {log.reviewedByName.split(" ")[0]}</span>}
+      </button>
+    );
+  }
+  const hasPhotos = !!(log.panelPath || log.receiptPath);
+  const hint = state === "conferir" ? `${flags.length} ressalva${flags.length > 1 ? "s" : ""}`
+    : state === "aguardando_ia" ? "IA lendo as fotos"
+    : hasPhotos ? "IA: sem ressalva" : "sem fotos";
+  return (
+    <div className="grid justify-items-start gap-0.5">
+      <Button
+        size="sm" variant={state === "conferir" ? "default" : "outline"} onClick={onOpen}
+        className={`h-8 whitespace-nowrap ${state === "conferir" ? "bg-amber-500 text-black hover:bg-amber-600" : ""}`}
+        title={flags.map(f => f.message).join("\n") || "Ver as fotos e aprovar ou reprovar"}
+      >
+        {state === "conferir" ? <AlertTriangle className="mr-1 h-3.5 w-3.5" /> : <Camera className="mr-1 h-3.5 w-3.5" />} Analisar
+      </Button>
+      <span className={`whitespace-nowrap text-xs ${state === "conferir" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}>{hint}</span>
+    </div>
+  );
 }
 
 function SummaryTable({ title, first, rows }: { title: string; first: string; rows: FuelSummaryRow[] }) {
@@ -180,13 +207,22 @@ function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Conferir abastecimento · {vehicle?.plate ?? "—"}</DialogTitle>
+          <DialogTitle>Analisar abastecimento · {vehicle?.plate ?? "—"}</DialogTitle>
           <DialogDescription>
             {dayLabel(log.fuelDate)} · {who}{log.station ? ` · ${log.station}` : ""}
             {log.reviewedByName && ` · ${STATE_LABEL[log.reviewStatus!].toLowerCase()} por ${log.reviewedByName}`}
           </DialogDescription>
         </DialogHeader>
 
+        {flags.length === 0 && (
+          <p className="flex items-center gap-2 rounded-md border p-3 text-sm">
+            {log.aiCheckedAt
+              ? <><CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" /> A IA conferiu as fotos e os números batem com o que foi informado.</>
+              : log.panelPath || log.receiptPath
+                ? <><Loader2 className="h-4 w-4 shrink-0" /> A IA ainda não leu as fotos. Confira você mesmo ou use “Ler fotos de novo”.</>
+                : <>Lançamento sem fotos.</>}
+          </p>
+        )}
         {flags.length > 0 && (
           <ul className="space-y-1 rounded-md border border-amber-500 bg-amber-500/10 p-3 text-sm">
             {flags.map(f => <li key={f.code} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{f.message}</li>)}
@@ -217,7 +253,7 @@ function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
           </div>
         </div>
         <div className="grid gap-1">
-          <Label htmlFor="r-note">Observação da conferência</Label>
+          <Label htmlFor="r-note">Observação da conferência <span className="font-normal text-muted-foreground">(obrigatória para reprovar)</span></Label>
           <Textarea id="r-note" value={note} onChange={e => setNote(e.target.value)} />
         </div>
 
@@ -226,8 +262,8 @@ function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
             <Button variant="ghost" onClick={readAgain} disabled={busy}><ScanSearch className="mr-2 h-4 w-4" /> Ler fotos de novo</Button>
           ) : <span />}
           <div className="flex gap-2">
-            <Button variant="destructive" onClick={() => save("reprovado")} disabled={busy}>Reprovar</Button>
-            <Button onClick={() => save("aprovado")} disabled={busy}>Aprovar</Button>
+            <Button variant="destructive" onClick={() => save("reprovado")} disabled={busy}><XCircle className="mr-2 h-4 w-4" /> Reprovar</Button>
+            <Button className="bg-green-600 text-white hover:bg-green-700" onClick={() => save("aprovado")} disabled={busy}><CheckCircle2 className="mr-2 h-4 w-4" /> Aprovar</Button>
           </div>
         </DialogFooter>
       </DialogContent>
@@ -363,7 +399,7 @@ export function FuelControl({ vehicles, fuelLogs, driverNames, routeNames, loadi
       <Card>
         <CardHeader>
           <CardTitle className="text-base">{onlyPending ? "Abastecimentos a conferir" : "Abastecimentos"}</CardTitle>
-          <CardDescription>O km/l é calculado entre dois tanques cheios. Clique na situação para ver as fotos e conferir.</CardDescription>
+          <CardDescription>O km/l é calculado entre dois tanques cheios. Em “Analisar” você vê as fotos e aprova ou reprova.</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
@@ -379,7 +415,7 @@ export function FuelControl({ vehicles, fuelLogs, driverNames, routeNames, loadi
                 <TableHead className="text-right">km/l</TableHead>
                 <TableHead>Rota</TableHead>
                 <TableHead>Local</TableHead>
-                <TableHead>Situação</TableHead>
+                <TableHead>Conferência</TableHead>
                 <TableHead className="w-[70px] text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
@@ -408,9 +444,7 @@ export function FuelControl({ vehicles, fuelLogs, driverNames, routeNames, loadi
                       ) : "—"}
                     </TableCell>
                     <TableCell>
-                      <button type="button" onClick={() => setReviewId(l.id)} title={list?.map(f => f.message).join("\n") || "Ver detalhes"}>
-                        <StateBadge state={reviewState(l, list)} />
-                      </button>
+                      <ReviewCell log={l} state={reviewState(l, list)} flags={list ?? []} onOpen={() => setReviewId(l.id)} />
                     </TableCell>
                     <TableCell className="text-right">
                       <Button variant="ghost" size="icon" title="Excluir" onClick={() => onDelete(l)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
