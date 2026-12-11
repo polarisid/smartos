@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { AlertTriangle, Car, CheckCircle2, CloudUpload, Flag, Gauge, History, KeyRound, Loader2, TriangleAlert } from "lucide-react";
@@ -18,6 +18,7 @@ import { vehicleOccurrenceService } from "@/services/supabase/vehicleOccurrenceS
 import {
   VehicleChecklistPhotos, checklistDraftMissing, checklistDraftSummary, checklistDraftToPhotos, emptyChecklistDraft, type ChecklistDraft,
 } from "@/components/vehicles/VehicleChecklistPhotos";
+import { OdometerField, useOdometerAi } from "@/components/vehicles/OdometerField";
 import {
   flushVehicleQueue, pendingKmLogs, pendingKmReturns, pendingOccurrences, saveChecklist, saveKmClose, saveKmOpen, saveOccurrence, subscribeVehicleQueue,
 } from "@/lib/offlineVehicleQueue";
@@ -26,9 +27,11 @@ import {
   severityLabel, statusLabel, takenAtDate, type OccurrenceCategory, type OccurrenceSeverity, type VehicleOccurrence,
 } from "@/lib/vehicleOccurrences";
 import type { VehicleKmLog } from "@/lib/data";
+import { parseKm } from "@/lib/odometer";
 
 const kmFmt = (n: number) => n.toLocaleString("pt-BR");
-const toInt = (s: string) => (s.trim() === "" ? undefined : Math.round(Number(s.replace(",", "."))));
+// Km: "90.650" é 90650 (ver parseKm).
+const toInt = parseKm;
 const when = (d: Date) => format(d, "dd/MM HH:mm");
 const SEVERITY_STYLE: Record<OccurrenceSeverity, string> = {
   alta: "bg-red-500/15 text-red-700 dark:text-red-400",
@@ -142,17 +145,28 @@ export function DriverVehicleApp() {
   const startKm = toInt(takeKm);
   const startBelow = takeVehicle?.currentOdometerKm != null && startKm !== undefined && !Number.isNaN(startKm) && startKm < takeVehicle.currentOdometerKm;
 
+  // A IA lê o km na foto do painel: troca o km que veio do cadastro (se ninguém mexeu) e o condutor confere.
+  const takeAi = useOdometerAi(km => setTakeKm(cur => (cur.trim() === "" || cur === String(takeVehicle?.currentOdometerKm ?? "") ? String(km) : cur)));
+  const takeKmRef = useRef<HTMLInputElement>(null);
+  const showField = (el: HTMLInputElement | null) => { el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.focus(); };
+
   const openTake = (id: string) => {
-    const v = vehicleById.get(id);
-    setTakeKm(v?.currentOdometerKm != null ? String(v.currentOdometerKm) : "");
     setTakeNotes("");
-    if (takeDraftFor !== id) { setTakeDraft(emptyChecklistDraft()); setTakeDraftFor(id); }
+    // Fotos e km continuam se o condutor fechou e abriu de novo o mesmo veículo.
+    if (takeDraftFor !== id) {
+      const v = vehicleById.get(id);
+      setTakeKm(v?.currentOdometerKm != null ? String(v.currentOdometerKm) : "");
+      setTakeDraft(emptyChecklistDraft());
+      setTakeDraftFor(id);
+      takeAi.reset();
+    }
     setTakeId(id);
   };
   const confirmTake = async () => {
     if (!takeVehicle || !uid) return;
     if (startKm === undefined || Number.isNaN(startKm) || startKm < 0) {
-      toast({ variant: "destructive", title: "Informe o km atual do veículo" });
+      toast({ variant: "destructive", title: "Falta o km do veículo", description: "Digite o número do hodômetro no campo em destaque." });
+      showField(takeKmRef.current);
       return;
     }
     if (checklistDraftMissing(takeDraft).length > 0) {
@@ -179,6 +193,8 @@ export function DriverVehicleApp() {
       }
       setTakeId(null);
       setTakeDraft(emptyChecklistDraft());
+      setTakeDraftFor(null);
+      takeAi.reset();
       setTakeDraftFor(null);
       afterSave(queued, `Você pegou o ${takeVehicle.plate}. Boa viagem!`);
     } catch (e) {
@@ -232,11 +248,17 @@ export function DriverVehicleApp() {
   const [returnDraft, setReturnDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
   const endKm = toInt(returnKm);
   const endValid = !!myOpen && endKm !== undefined && !Number.isNaN(endKm) && endKm >= myOpen.odometerStart;
-  const openReturn = () => { setReturnKm(""); setReturnNotes(""); setReturnOpen(true); };
+  const returnAi = useOdometerAi(km => setReturnKm(cur => (cur.trim() === "" ? String(km) : cur)));
+  const returnKmRef = useRef<HTMLInputElement>(null);
+  // O km e as fotos continuam se o condutor fechou a janela sem querer; zeram depois de devolver.
+  const openReturn = () => { setReturnNotes(""); setReturnOpen(true); };
   const confirmReturn = async () => {
     if (!myOpen) return;
     if (!endValid || endKm === undefined) {
-      toast({ variant: "destructive", title: "Km final inválido", description: `Deve ser ${kmFmt(myOpen.odometerStart)} km ou mais.` });
+      toast(endKm === undefined
+        ? { variant: "destructive", title: "Falta o km final", description: "Digite o número do hodômetro no campo em destaque." }
+        : { variant: "destructive", title: "Km final menor que o da saída", description: `Deve ser ${kmFmt(myOpen.odometerStart)} km ou mais.` });
+      showField(returnKmRef.current);
       return;
     }
     if (checklistDraftMissing(returnDraft).length > 0) {
@@ -261,6 +283,8 @@ export function DriverVehicleApp() {
       }
       setReturnOpen(false);
       setReturnDraft(emptyChecklistDraft());
+      setReturnKm("");
+      returnAi.reset();
       afterSave(queued, `Veículo devolvido: ${kmFmt(rodado)} km rodados`);
     } catch (e) {
       fail(e, "Erro ao registrar a devolução");
@@ -395,21 +419,22 @@ export function DriverVehicleApp() {
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Pegar {takeVehicle?.plate}</DialogTitle>
-            <DialogDescription>{takeVehicle?.model || "Confirme o km marcado no painel agora."}</DialogDescription>
+            <DialogDescription>{takeVehicle?.model ? `${takeVehicle.model}. ` : ""}Tire as fotos e confira o km do painel.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid gap-2">
-              <Label htmlFor="take-km">Km atual (painel)</Label>
-              <Input id="take-km" inputMode="numeric" className="h-12 text-lg" value={takeKm} onChange={e => setTakeKm(e.target.value)} autoFocus />
+            <VehicleChecklistPhotos draft={takeDraft} onChange={setTakeDraft} idPrefix="take" onSlotPicked={(slot, photo) => { if (slot === "km") void takeAi.read(photo); }} />
+            <OdometerField
+              ref={takeKmRef} id="take-km" label="Km atual" value={takeKm} onChange={setTakeKm} ai={takeAi.ai}
+              missing={startKm === undefined && checklistDraftMissing(takeDraft).length === 0}
+            >
               {startBelow && (
                 <p className="text-sm text-amber-600">Menor que o último km registrado ({kmFmt(takeVehicle!.currentOdometerKm!)} km). Confira o painel.</p>
               )}
-            </div>
+            </OdometerField>
             <div className="grid gap-2">
               <Label htmlFor="take-notes">Observações (opcional)</Label>
               <Textarea id="take-notes" rows={2} placeholder="Estado do veículo ao pegar: risco, combustível, pneus..." value={takeNotes} onChange={e => setTakeNotes(e.target.value)} />
             </div>
-            <VehicleChecklistPhotos draft={takeDraft} onChange={setTakeDraft} idPrefix="take" />
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setTakeId(null)}>Cancelar</Button>
@@ -467,33 +492,34 @@ export function DriverVehicleApp() {
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Devolver {myVehicle?.plate}</DialogTitle>
-            <DialogDescription>Informe o km que está no painel agora.</DialogDescription>
+            <DialogDescription>Tire as fotos e confira o km que está no painel agora.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid gap-2">
-              <Label htmlFor="ret-km">Km final (painel)</Label>
-              <Input id="ret-km" inputMode="numeric" className="h-12 text-lg" value={returnKm} onChange={e => setReturnKm(e.target.value)} autoFocus />
-              {myOpen && returnKm.trim() !== "" && !endValid && (
-                <p className="text-sm text-red-600">Deve ser {kmFmt(myOpen.odometerStart)} km (o da saída) ou mais.</p>
+            <VehicleChecklistPhotos draft={returnDraft} onChange={setReturnDraft} idPrefix="return" onSlotPicked={(slot, photo) => { if (slot === "km") void returnAi.read(photo); }} />
+            <OdometerField
+              ref={returnKmRef} id="ret-km" label="Km final" value={returnKm} onChange={setReturnKm} ai={returnAi.ai}
+              missing={endKm === undefined && checklistDraftMissing(returnDraft).length === 0}
+            >
+              {myOpen && endKm !== undefined && !endValid && (
+                <p className="text-sm font-semibold text-red-600">Deve ser {kmFmt(myOpen.odometerStart)} km (o da saída) ou mais.</p>
               )}
               {myOpen && endValid && endKm !== undefined && (
                 <p className="flex items-center gap-1 text-sm text-muted-foreground">
                   <CheckCircle2 className="h-4 w-4 text-green-600" /> {kmFmt(endKm - myOpen.odometerStart)} km rodados em {possessionSummary(myOpen, now).label}
                 </p>
               )}
-            </div>
+            </OdometerField>
             <div className="grid gap-2">
               <Label htmlFor="ret-notes">Observações (opcional)</Label>
               <Textarea id="ret-notes" rows={3} placeholder="Como o veículo ficou, pendências, combustível..." value={returnNotes} onChange={e => setReturnNotes(e.target.value)} />
             </div>
-            <VehicleChecklistPhotos draft={returnDraft} onChange={setReturnDraft} idPrefix="return" />
             {myOccurrences.length > 0 && (
               <p className="text-xs text-muted-foreground">{myOccurrences.length} ocorrência(s) registrada(s) nesta saída seguem para o administrador.</p>
             )}
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setReturnOpen(false)}>Cancelar</Button>
-            <Button onClick={confirmReturn} disabled={saving || !endValid || checklistDraftMissing(returnDraft).length > 0}>{saving ? "Enviando fotos..." : "Confirmar devolução"}</Button>
+            <Button onClick={confirmReturn} disabled={saving || checklistDraftMissing(returnDraft).length > 0}>{saving ? "Enviando fotos..." : "Confirmar devolução"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

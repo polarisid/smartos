@@ -73,10 +73,16 @@ function ExtraRow({ file, label, onLabel, onRemove }: { file: File; label: strin
   );
 }
 
-type Props = { draft: ChecklistDraft; onChange: Dispatch<SetStateAction<ChecklistDraft>>; idPrefix: string };
+type Props = {
+  draft: ChecklistDraft;
+  onChange: Dispatch<SetStateAction<ChecklistDraft>>;
+  idPrefix: string;
+  /** Avisa a foto escolhida em cada posição (ex.: a do painel, para a IA ler o km). */
+  onSlotPicked?: (slot: ChecklistSlot, photo: Blob) => void;
+};
 
 /** As 6 fotos obrigatórias do checklist do veículo (km, frente, laterais, traseira e cabine) e as extras opcionais. */
-export function VehicleChecklistPhotos({ draft, onChange, idPrefix }: Props) {
+export function VehicleChecklistPhotos({ draft, onChange, idPrefix, onSlotPicked }: Props) {
   const { toast } = useToast();
   const missing = checklistDraftMissing(draft);
   const done = CHECKLIST_SLOTS.length - missing.length;
@@ -93,7 +99,9 @@ export function VehicleChecklistPhotos({ draft, onChange, idPrefix }: Props) {
 
   const pickSlot = async (key: ChecklistSlot, file: File | null) => {
     const f = await compress(file);
-    if (f) onChange(d => ({ ...d, slots: { ...d.slots, [key]: f } }));
+    if (!f) return;
+    onChange(d => ({ ...d, slots: { ...d.slots, [key]: f } }));
+    onSlotPicked?.(key, f);
   };
 
   const addExtra = async (file: File | null) => {

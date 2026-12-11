@@ -18,8 +18,10 @@ import {
   flushVehicleQueue, pendingKmCloses, pendingKmLogs, saveChecklist, saveKmClose, saveKmOpen, subscribeVehicleQueue,
 } from "@/lib/offlineVehicleQueue";
 import { rentalStatus } from "@/lib/vehicleFuel";
+import { parseKm } from "@/lib/odometer";
 import { possessionSummary, takenAtDate } from "@/lib/vehicleOccurrences";
 import { FuelEntryForm } from "@/components/vehicles/FuelEntryForm";
+import { OdometerField, useOdometerAi } from "@/components/vehicles/OdometerField";
 import {
   VehicleChecklistPhotos, checklistDraftMissing, checklistDraftSummary, checklistDraftToPhotos, emptyChecklistDraft, type ChecklistDraft,
 } from "@/components/vehicles/VehicleChecklistPhotos";
@@ -30,7 +32,8 @@ const LAST_VEHICLE_KEY = "smartos_last_vehicle_v1";
 const NONE = "none";
 
 const kmFmt = (n: number) => n.toLocaleString("pt-BR");
-const toInt = (s: string) => (s.trim() === "" ? undefined : Math.round(Number(s.replace(",", "."))));
+// Km: "90.650" é 90650 (ver parseKm).
+const toInt = parseKm;
 const dayLabel = (iso: string) => format(new Date(`${iso}T12:00:00`), "dd/MM");
 const when = (d: Date) => format(d, "dd/MM 'às' HH:mm");
 
@@ -151,6 +154,14 @@ export default function VehiclePage() {
     if (pick) setRouteId(pick.id);
   }, [routeOptions, vehicle, routeId, appUser?.uid]);
 
+  // A IA lê o km na foto do painel e preenche o campo. Na saída, troca o km que veio do cadastro do veículo
+  // (se ninguém mexeu); na chegada, só preenche se estiver vazio. Quem lança confere.
+  const startAi = useOdometerAi(km => setStartOdo(cur => (cur.trim() === "" || cur === String(vehicle?.currentOdometerKm ?? "") ? String(km) : cur)));
+  const endAi = useOdometerAi(km => setEndOdo(cur => (cur.trim() === "" ? String(km) : cur)));
+  const startRef = useRef<HTMLInputElement>(null);
+  const endRef = useRef<HTMLInputElement>(null);
+  const showField = (el: HTMLInputElement | null) => { el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.focus(); };
+
   // Ao trocar de veículo, a saída já vem com o hodômetro conhecido dele.
   useEffect(() => {
     const odo = vehicle?.currentOdometerKm;
@@ -158,8 +169,10 @@ export default function VehiclePage() {
     setEndOdo("");
     setStartDraft(emptyChecklistDraft());
     setEndDraft(emptyChecklistDraft());
+    startAi.reset();
+    endAi.reset();
     if (vehicleId) storeValue(LAST_VEHICLE_KEY, vehicleId);
-  }, [vehicleId, vehicle?.currentOdometerKm]);
+  }, [vehicleId, vehicle?.currentOdometerKm, startAi.reset, endAi.reset]);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["vehicles"] });
@@ -184,7 +197,8 @@ export default function VehiclePage() {
   const registerStart = async () => {
     if (!vehicle) return;
     if (start === undefined || Number.isNaN(start) || start < 0) {
-      toast({ variant: "destructive", title: "Informe o hodômetro de saída" });
+      toast({ variant: "destructive", title: "Falta o km de saída", description: "Digite o número do hodômetro no campo em destaque." });
+      showField(startRef.current);
       return;
     }
     if (checklistDraftMissing(startDraft).length > 0) {
@@ -224,7 +238,10 @@ export default function VehiclePage() {
   const registerEnd = async () => {
     if (!openLog) return;
     if (end === undefined || Number.isNaN(end) || end < openLog.odometerStart) {
-      toast({ variant: "destructive", title: "Hodômetro de chegada inválido", description: `Deve ser ${kmFmt(openLog.odometerStart)} km ou mais.` });
+      toast(end === undefined
+        ? { variant: "destructive", title: "Falta o km de chegada", description: "Digite o número do hodômetro no campo em destaque." }
+        : { variant: "destructive", title: "Km de chegada menor que o da saída", description: `Deve ser ${kmFmt(openLog.odometerStart)} km ou mais.` });
+      showField(endRef.current);
       return;
     }
     if (checklistDraftMissing(endDraft).length > 0) {
@@ -376,39 +393,44 @@ export default function VehiclePage() {
                   </CardTitle>
                   <CardDescription>
                     {openIsMine
-                      ? `Você pegou em ${openLog!.takenAt ? when(takenAtDate(openLog!)) : dayLabel(openLog!.logDate)} com ${kmFmt(openLog!.odometerStart)} km. Informe o km de chegada e tire as fotos para devolver.`
+                      ? `Você pegou em ${openLog!.takenAt ? when(takenAtDate(openLog!)) : dayLabel(openLog!.logDate)} com ${kmFmt(openLog!.odometerStart)} km. Tire as fotos e confira o km de chegada.`
                       : openLog
                         ? `Saiu em ${dayLabel(openLog.logDate)} com ${kmFmt(openLog.odometerStart)} km. Só registre a devolução se o veículo voltou para você.`
-                        : "Informe o hodômetro e tire as fotos do veículo antes de sair."}
+                        : "Tire as fotos do veículo e confira o km antes de sair."}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-4">
                   {openLog ? (
                     <>
-                      <div className="grid gap-2">
-                        <Label htmlFor="end">Hodômetro de chegada (km)</Label>
-                        <Input id="end" inputMode="numeric" className="h-12 text-lg" value={endOdo} onChange={e => setEndOdo(e.target.value)} />
-                        {end !== undefined && !Number.isNaN(end) && end >= openLog.odometerStart && (
+                      <VehicleChecklistPhotos draft={endDraft} onChange={setEndDraft} idPrefix="end" onSlotPicked={(slot, photo) => { if (slot === "km") void endAi.read(photo); }} />
+                      <OdometerField
+                        ref={endRef} id="end" label="Km de chegada" value={endOdo} onChange={setEndOdo} ai={endAi.ai}
+                        missing={end === undefined && checklistDraftMissing(endDraft).length === 0}
+                      >
+                        {end !== undefined && end < openLog.odometerStart && (
+                          <p className="text-sm font-semibold text-red-600">Menor que o km da saída ({kmFmt(openLog.odometerStart)} km). Confira o painel.</p>
+                        )}
+                        {end !== undefined && end >= openLog.odometerStart && (
                           <p className="text-sm text-muted-foreground">Km rodado: <span className="font-semibold text-foreground">{kmFmt(end - openLog.odometerStart)} km</span></p>
                         )}
-                      </div>
-                      <VehicleChecklistPhotos draft={endDraft} onChange={setEndDraft} idPrefix="end" />
+                      </OdometerField>
                       <Button className="h-12 text-base" onClick={registerEnd} disabled={saving || checklistDraftMissing(endDraft).length > 0}>{saving ? "Enviando fotos..." : openIsMine ? "Devolver veículo" : "Registrar devolução"}</Button>
                     </>
                   ) : (
                     <>
-                      <div className="grid gap-2">
-                        <Label htmlFor="start">Hodômetro de saída (km)</Label>
-                        <Input id="start" inputMode="numeric" className="h-12 text-lg" value={startOdo} onChange={e => setStartOdo(e.target.value)} />
+                      <VehicleChecklistPhotos draft={startDraft} onChange={setStartDraft} idPrefix="start" onSlotPicked={(slot, photo) => { if (slot === "km") void startAi.read(photo); }} />
+                      <OdometerField
+                        ref={startRef} id="start" label="Km de saída" value={startOdo} onChange={setStartOdo} ai={startAi.ai}
+                        missing={start === undefined && checklistDraftMissing(startDraft).length === 0}
+                      >
                         {belowCurrent(start) && (
                           <p className="text-sm text-amber-600">Menor que o hodômetro atual ({kmFmt(vehicle.currentOdometerKm!)} km). Confira o valor.</p>
                         )}
-                      </div>
+                      </OdometerField>
                       <div className="grid gap-2">
                         <Label htmlFor="kmnotes">Observações (opcional)</Label>
                         <Input id="kmnotes" className="h-12" value={kmNotes} onChange={e => setKmNotes(e.target.value)} />
                       </div>
-                      <VehicleChecklistPhotos draft={startDraft} onChange={setStartDraft} idPrefix="start" />
                       <Button className="h-12 text-base" onClick={registerStart} disabled={saving || checklistDraftMissing(startDraft).length > 0}>{saving ? "Enviando fotos..." : "Registrar saída"}</Button>
                     </>
                   )}
