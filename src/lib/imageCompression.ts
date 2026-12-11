@@ -53,6 +53,42 @@ export async function encodeCanvas(canvas: HTMLCanvasElement, quality?: number):
   return new Promise((resolve) => canvas.toBlob(resolve, fmt.type, quality ?? fmt.quality));
 }
 
+/**
+ * Na hora de BAIXAR: o admin anexa as fotos em outro sistema que só aceita JPEG.
+ * Foto WebP/PNG vira JPEG (qualidade 0,95, fundo branco); JPEG e PDF passam sem mexer.
+ * Devolve o nome com a extensão trocada para .jpg quando converte.
+ */
+export async function asJpegDownload(blob: Blob, filename: string): Promise<{ blob: Blob; filename: string }> {
+  const isImage = blob.type.startsWith("image/") || /\.(webp|png)$/i.test(filename);
+  const isJpeg = /^image\/jpe?g$/i.test(blob.type) || (!blob.type.startsWith("image/") && /\.jpe?g$/i.test(filename));
+  if (!isImage || isJpeg) return { blob, filename };
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = url;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { blob, filename };
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+    const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
+    if (!jpeg) return { blob, filename };
+    return { blob: jpeg, filename: filename.replace(/\.\w+$/, "") + ".jpg" };
+  } catch {
+    // Não abriu no navegador: baixa como está, melhor que não baixar.
+    return { blob, filename };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 // Copia a foto para a memória. Em celular Android o arquivo escolhido na câmera/galeria continua preso ao disco/app da câmera
 // e pode ficar ilegível minutos depois (ao gerar o PDF ou subir pro servidor a leitura falha e a foto "some").
 // Lendo agora, se não der pra ler o técnico fica sabendo na hora, e não depois de fechar o relatório.

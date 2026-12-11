@@ -1,4 +1,5 @@
 import type { TechnicalReportPhoto, TechnicalReportPhotoCategory } from "@/lib/data";
+import { asJpegDownload } from "./imageCompression";
 
 const CATEGORY_FILENAME: Record<TechnicalReportPhotoCategory, string> = {
     produto_frontal: "FRONTAL",
@@ -55,7 +56,8 @@ export async function downloadPhotosZip(
         try {
             const res = await fetch(photo.url, { cache: "no-store" });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            zip.file(filename, await res.blob());
+            const file = await asJpegDownload(await res.blob(), filename); // o admin anexa em sistema que só aceita JPEG
+            zip.file(file.filename, file.blob);
         } catch (e) {
             console.error("Foto não baixada:", photo.url, e);
             failed++;

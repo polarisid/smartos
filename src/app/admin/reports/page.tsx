@@ -34,6 +34,7 @@ import { isProductPhotoCategory, productPhotoLabel } from "@/lib/productLine";
 import { downloadPhotosFromPdfs } from "@/lib/pdfImages";
 import { downloadChecklistPdf } from "@/lib/technicalReportPdf";
 import { isPdfAttachment, attachmentDisplayName, EXCHANGE_CATEGORY_LABELS } from "@/lib/reportAttachments";
+import { asJpegDownload } from "@/lib/imageCompression";
 
 const CATEGORY_LABELS: Record<TechnicalReportPhotoCategory, string> = {
   produto_frontal: "Produto - Frontal",
@@ -87,11 +88,11 @@ function scoreBadgeClasses(score?: number): string {
 // mesmo o servidor mandando os headers de CORS certinho.
 async function downloadPhoto(url: string, filename: string) {
   const res = await fetch(url, { cache: "no-store" });
-  const blob = await res.blob();
-  const blobUrl = URL.createObjectURL(blob);
+  const file = await asJpegDownload(await res.blob(), filename);
+  const blobUrl = URL.createObjectURL(file.blob);
   const a = document.createElement("a");
   a.href = blobUrl;
-  a.download = filename;
+  a.download = file.filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -136,8 +137,8 @@ async function downloadAllPhotos(report: TechnicalReport) {
       seen[photo.category] = idx + 1;
       const filename = photoFilename(report, photo.category, photo.url, idx);
       const res = await fetch(photo.url, { cache: "no-store" });
-      const blob = await res.blob();
-      zip.file(filename, blob);
+      const file = await asJpegDownload(await res.blob(), filename);
+      zip.file(file.filename, file.blob);
     })
   );
 
