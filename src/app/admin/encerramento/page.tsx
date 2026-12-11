@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { endOfDay, format, startOfDay, subDays } from "date-fns";
-import { AlertTriangle, Camera, CheckCircle2, ClipboardCheck, Copy, Download, Loader2, PackageCheck, Search, Undo2 } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, ChevronDown, ClipboardCheck, Copy, Download, FileText, Loader2, PackageCheck, Search, Undo2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +20,7 @@ import {
   type ClosingPart,
 } from "@/lib/orderClosing";
 import type { ServiceOrder, TechnicalReportPhoto } from "@/lib/data";
-import { downloadPhotosZip } from "@/lib/photoZip";
+import { downloadPhotosZip, photoFileNames } from "@/lib/photoZip";
 import { ToastAction } from "@/components/ui/toast";
 import { orderClosingService, type OrderClosing } from "@/services/supabase/orderClosingService";
 import { routeService } from "@/services/supabase/routeService";
@@ -528,7 +528,10 @@ function PhotosSection({ serviceOrderNumber, photos, checklistReportId }: { serv
     }
   };
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  // Começa recolhido: as miniaturas só carregam quando o admin clica em "Ver fotos".
+  const [showPhotos, setShowPhotos] = useState(false);
   const count = photos?.length ?? 0;
+  const sortedPhotos = useMemo(() => (photos ? photoFileNames(serviceOrderNumber, photos) : []), [photos, serviceOrderNumber]);
 
   const download = async () => {
     if (!photos || photos.length === 0) return;
@@ -547,13 +550,19 @@ function PhotosSection({ serviceOrderNumber, photos, checklistReportId }: { serv
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 lg:col-span-2">
+    <div className="rounded-md border p-3 lg:col-span-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="flex items-center gap-1.5 text-sm font-medium">
         <Camera className="h-4 w-4" /> Fotos{count > 0 ? ` (${count})` : ""}
         {photos === undefined && <span className="text-xs font-normal text-muted-foreground">carregando...</span>}
         {photos !== undefined && count === 0 && <span className="text-xs font-normal text-muted-foreground">sem relatório fotográfico para esta OS</span>}
       </p>
       <div className="flex flex-wrap items-center gap-2">
+        {count > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => setShowPhotos(v => !v)} aria-expanded={showPhotos}>
+            <ChevronDown className={`mr-2 h-4 w-4 transition-transform ${showPhotos ? "rotate-180" : ""}`} /> {showPhotos ? "Ocultar fotos" : "Ver fotos"}
+          </Button>
+        )}
         <Button variant="outline" size="sm" onClick={downloadChecklist} disabled={!checklistReportId || checklistBusy} title={checklistReportId ? "Baixa só o checklist preenchido (PDF separado)" : "Esta OS não tem relatório com checklist"}>
           {checklistBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ClipboardCheck className="mr-2 h-4 w-4" />} Baixar checklist
         </Button>
@@ -565,6 +574,28 @@ function PhotosSection({ serviceOrderNumber, photos, checklistReportId }: { serv
           )}
         </Button>
       </div>
+    </div>
+    {showPhotos && count > 0 && (
+      <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-2">
+        {sortedPhotos.map(({ photo, filename }) => {
+          const name = photo.label || filename.replace(/^[^_]*_/, "").replace(/\.\w+$/, "").replace(/_/g, " ");
+          const isPdf = /\.pdf$/i.test(photo.path || photo.url);
+          return (
+            <a key={photo.path || photo.url} href={photo.url} target="_blank" rel="noreferrer" title={`${name} (abrir em tamanho grande)`}
+              className="group relative block aspect-square overflow-hidden rounded-md border bg-muted">
+              {isPdf ? (
+                <span className="flex h-full w-full flex-col items-center justify-center gap-1 text-muted-foreground"><FileText className="h-6 w-6" /><span className="text-[10px]">PDF</span></span>
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={photo.path ? technicalReportService.thumbnailUrl(photo.path) : photo.url} alt={name} loading="lazy" decoding="async"
+                  className="h-full w-full object-cover transition-transform group-hover:scale-105" />
+              )}
+              <span className="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1 py-0.5 text-[10px] text-white">{name}</span>
+            </a>
+          );
+        })}
+      </div>
+    )}
     </div>
   );
 }

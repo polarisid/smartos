@@ -325,6 +325,12 @@ export const technicalReportService = {
     return { url: data.publicUrl, path };
   },
 
+  /** Miniatura gerada pelo Storage (~10KB em vez de 1-2MB da original), para listas e galerias. */
+  thumbnailUrl(path: string, size = 160): string {
+    const { data } = supabase.storage.from(BUCKET).getPublicUrl(path, { transform: { width: size, height: size, resize: 'cover', quality: 70 } });
+    return data.publicUrl;
+  },
+
   async deleteReportPhoto(path: string): Promise<void> {
     await supabase.storage.from(BUCKET).remove([path]);
   },
