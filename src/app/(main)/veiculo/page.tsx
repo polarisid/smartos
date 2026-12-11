@@ -29,7 +29,8 @@ import { useActiveRoutes } from "@/hooks/queries";
 import type { Route, VehicleKmLog } from "@/lib/data";
 
 const LAST_VEHICLE_KEY = "smartos_last_vehicle_v1";
-const NONE = "none";
+// Sem rota escolhida (o Select mostra o texto de "escolha"). A saída exige rota; o abastecimento não.
+const NONE = "";
 
 const kmFmt = (n: number) => n.toLocaleString("pt-BR");
 // Km: "90.650" é 90650 (ver parseKm).
@@ -122,6 +123,13 @@ export default function VehiclePage() {
   const [endOdo, setEndOdo] = useState("");
   const [kmNotes, setKmNotes] = useState("");
   const [routeId, setRouteId] = useState(NONE);
+  const [routeOpen, setRouteOpen] = useState(false);
+  const routeRef = useRef<HTMLButtonElement>(null);
+  // Leva até a escolha da rota e já abre a lista.
+  const pickRoute = () => {
+    routeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => setRouteOpen(true), 350);
+  };
   const [startDraft, setStartDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
   const [endDraft, setEndDraft] = useState<ChecklistDraft>(emptyChecklistDraft);
 
@@ -196,6 +204,11 @@ export default function VehiclePage() {
 
   const registerStart = async () => {
     if (!vehicle) return;
+    if (routeId === NONE) {
+      toast({ variant: "destructive", title: "Escolha a rota", description: "A saída precisa de uma rota selecionada." });
+      pickRoute();
+      return;
+    }
     if (start === undefined || Number.isNaN(start) || start < 0) {
       toast({ variant: "destructive", title: "Falta o km de saída", description: "Digite o número do hodômetro no campo em destaque." });
       showField(startRef.current);
@@ -336,11 +349,12 @@ export default function VehiclePage() {
       {vehicle && (
         <>
           <div className="grid gap-2">
-            <Label>Rota</Label>
-            <Select value={routeId} onValueChange={setRouteId}>
-              <SelectTrigger className="h-12 text-base"><SelectValue placeholder="Sem rota" /></SelectTrigger>
+            <Label>Rota{!openLog && <span className="font-normal text-muted-foreground"> (obrigatória para sair)</span>}</Label>
+            <Select value={routeId} onValueChange={setRouteId} open={routeOpen} onOpenChange={setRouteOpen}>
+              <SelectTrigger ref={routeRef} className={`h-12 text-base ${!openLog && routeId === NONE ? "border-2 border-amber-500 bg-amber-500/10" : ""}`}>
+                <SelectValue placeholder={routeOptions.length ? "Escolha a rota" : "Nenhuma rota em andamento"} />
+              </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NONE}>Sem rota</SelectItem>
                 {myRoutes.length > 0 && (
                   <SelectGroup>
                     <SelectLabel>Suas rotas</SelectLabel>
@@ -431,6 +445,20 @@ export default function VehiclePage() {
                         <Label htmlFor="kmnotes">Observações (opcional)</Label>
                         <Input id="kmnotes" className="h-12" value={kmNotes} onChange={e => setKmNotes(e.target.value)} />
                       </div>
+                      {routeId === NONE && (
+                        <div className="grid gap-2 rounded-lg border-2 border-amber-500 bg-amber-500/10 p-3 text-sm">
+                          {routeOptions.length > 0 ? (
+                            <>
+                              <p className="font-semibold text-amber-700 dark:text-amber-400">Falta escolher a rota desta saída.</p>
+                              <Button type="button" variant="outline" className="h-11 bg-background" onClick={pickRoute}>Escolher a rota</Button>
+                            </>
+                          ) : (
+                            <p className="font-semibold text-amber-700 dark:text-amber-400">
+                              Nenhuma rota em andamento na unidade. Peça ao administrador para ativar a rota antes de sair.
+                            </p>
+                          )}
+                        </div>
+                      )}
                       <Button className="h-12 text-base" onClick={registerStart} disabled={saving || checklistDraftMissing(startDraft).length > 0}>{saving ? "Enviando fotos..." : "Registrar saída"}</Button>
                     </>
                   )}
