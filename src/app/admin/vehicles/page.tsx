@@ -244,6 +244,8 @@ export default function VehiclesPage() {
   const [logToClose, setLogToClose] = useState<VehicleKmLog | null>(null);
   const [closeValue, setCloseValue] = useState("");
   const [logToDelete, setLogToDelete] = useState<VehicleKmLog | null>(null);
+  const [logToRoute, setLogToRoute] = useState<VehicleKmLog | null>(null);
+  const [routeValue, setRouteValue] = useState(NONE);
 
   const filteredLogs = useMemo(
     () => (vehicleFilter === NONE ? logs : logs.filter(l => l.vehicleId === vehicleFilter)),
@@ -319,6 +321,30 @@ export default function VehiclesPage() {
     } catch (error) {
       console.error("Error closing km log:", error);
       toast({ variant: "destructive", title: "Erro ao salvar" });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openRouteDialog = (l: VehicleKmLog) => { setLogToRoute(l); setRouteValue(l.routeId ?? NONE); };
+  // A rota atual entra na lista mesmo se for antiga (fora das 80 mais recentes).
+  const routeChoices = useMemo(() => {
+    const current = logToRoute?.routeId;
+    if (!current || recentRoutes.some(r => r.id === current) || !routeById.has(current)) return recentRoutes;
+    return [{ id: current, name: routeById.get(current)! }, ...recentRoutes];
+  }, [logToRoute, recentRoutes, routeById]);
+
+  const saveLogRoute = async () => {
+    if (!logToRoute) return;
+    setSubmitting(true);
+    try {
+      await vehicleService.setKmLogRoute(logToRoute.id, routeValue === NONE ? null : routeValue);
+      toast({ title: routeValue === NONE ? "Rota retirada do uso" : "Rota do uso salva!" });
+      setLogToRoute(null);
+      refresh();
+    } catch (error) {
+      console.error("Error setting km log route:", error);
+      toast({ variant: "destructive", title: "Erro ao salvar a rota" });
     } finally {
       setSubmitting(false);
     }
@@ -501,7 +527,24 @@ export default function VehiclesPage() {
                             <TableCell>{dayLabel(l.logDate)}</TableCell>
                             <TableCell className="font-mono uppercase">{vehicleById.get(l.vehicleId)?.plate ?? "—"}</TableCell>
                             <TableCell>{l.driverId ? driverById.get(l.driverId) ?? "—" : "—"}</TableCell>
-                            <TableCell className="max-w-[200px] truncate">{l.routeId ? routeById.get(l.routeId) ?? "—" : "—"}</TableCell>
+                            <TableCell className="max-w-[220px]">
+                              {l.routeId ? (
+                                <button
+                                  type="button" onClick={() => openRouteDialog(l)} title="Trocar a rota deste uso"
+                                  className="group flex max-w-full items-center gap-1 text-left hover:underline"
+                                >
+                                  <span className="truncate">{routeById.get(l.routeId) ?? "Rota"}</span>
+                                  <Edit className="h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
+                                </button>
+                              ) : (
+                                <Button
+                                  variant="outline" size="sm" onClick={() => openRouteDialog(l)}
+                                  className="h-8 whitespace-nowrap border-amber-500 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400"
+                                >
+                                  Escolher rota
+                                </Button>
+                              )}
+                            </TableCell>
                             <TableCell className="text-right">{kmFmt(l.odometerStart)}</TableCell>
                             <TableCell className="text-right">{l.odometerEnd != null ? kmFmt(l.odometerEnd) : <Badge variant="secondary">Em uso</Badge>}</TableCell>
                             <TableCell className="text-right font-semibold">{l.odometerEnd != null ? `${kmFmt(l.odometerEnd - l.odometerStart)} km` : "—"}</TableCell>
@@ -783,6 +826,32 @@ export default function VehiclesPage() {
       </Dialog>
 
       {/* Registrar chegada */}
+      <Dialog open={!!logToRoute} onOpenChange={open => { if (!open) setLogToRoute(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rota do uso</DialogTitle>
+            <DialogDescription>
+              {logToRoute && `${vehicleById.get(logToRoute.vehicleId)?.plate ?? ""} · ${dayLabel(logToRoute.logDate)} · saiu com ${kmFmt(logToRoute.odometerStart)} km${logToRoute.createdByName ? ` · ${logToRoute.createdByName}` : ""}.`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2 py-2">
+            <Label>Rota</Label>
+            <Select value={routeValue} onValueChange={setRouteValue}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Sem rota</SelectItem>
+                {routeChoices.map(r => <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">O previsto da rota e a divergência do km rodado são recalculados com a rota escolhida.</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLogToRoute(null)}>Cancelar</Button>
+            <Button onClick={saveLogRoute} disabled={submitting || routeValue === (logToRoute?.routeId ?? NONE)}>{submitting ? "Salvando..." : "Salvar rota"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!logToClose} onOpenChange={open => { if (!open) setLogToClose(null); }}>
         <DialogContent>
           <DialogHeader>

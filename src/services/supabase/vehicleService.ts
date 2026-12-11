@@ -185,6 +185,12 @@ export const vehicleService = {
     if (error) throw error;
   },
 
+  /** Admin escolhe (ou tira) a rota de um uso já registrado. */
+  async setKmLogRoute(id: string, routeId: string | null): Promise<void> {
+    const { error } = await supabase.from('vehicle_km_logs').update({ route_id: routeId }).eq('id', id);
+    if (error) throw error;
+  },
+
   async removeKmLog(id: string): Promise<void> {
     const { error } = await supabase.from('vehicle_km_logs').delete().eq('id', id);
     if (error) throw error;
