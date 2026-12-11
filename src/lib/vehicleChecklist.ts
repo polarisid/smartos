@@ -54,9 +54,9 @@ export function missingSummary(have: Partial<Record<ChecklistSlot, unknown>>): s
     return `${miss.length === 1 ? "Falta 1 foto" : `Faltam ${miss.length} fotos`}: ${miss.map(slotLabel).join(", ")}`;
 }
 
-/** Caminho da foto no bucket: <unidade>/<veículo>/<uso>/<fase>-<nome>.jpg */
-export function photoPath(target: { unidadeId: string | null; vehicleId: string; kmLogId: string; phase: ChecklistPhase }, name: string): string {
-    return `${target.unidadeId || "sem-unidade"}/${target.vehicleId}/${target.kmLogId}/${target.phase}-${name}.jpg`;
+/** Caminho da foto no bucket: <unidade>/<veículo>/<uso>/<fase>-<nome>.<ext> (jpg, ou webp nas fotos novas). */
+export function photoPath(target: { unidadeId: string | null; vehicleId: string; kmLogId: string; phase: ChecklistPhase }, name: string, ext = "jpg"): string {
+    return `${target.unidadeId || "sem-unidade"}/${target.vehicleId}/${target.kmLogId}/${target.phase}-${name}.${ext}`;
 }
 
 export const extraName = (index: number): string => `extra-${index + 1}`;

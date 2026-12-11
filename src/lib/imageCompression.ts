@@ -1,16 +1,56 @@
-// Otimização das fotos do Relatório Fotográfico antes do upload.
+// Otimização das fotos antes do upload (relatório, checklist do veículo, abastecimento, gastos de rota).
 // Fotos de celular moderno chegam a 5-36MB; um relatório com 10+ fotos
-// passava de 50MB e travava/demorava no sinal de campo. Os limites abaixo foram
-// escolhidos pra quase não perder detalhe (etiquetas de serial, marcações de
-// peça, zoom no admin): uma foto típica de 12MP (4000x3000) mantém ~59% dos
-// pixels, e a maioria (mediana ~2,2MB) nem é mexida - só o peso extra das
-// fotos muito grandes é cortado.
+// passava de 50MB e travava/demorava no sinal de campo.
+//
+// Toda foto é regravada em WebP (qualidade 0,85), que fica 25-35% menor que JPEG
+// com a mesma aparência: a câmera grava com qualidade altíssima e a maior parte
+// desse peso é ruído que o olho não vê (etiqueta de serial e marcação de peça
+// continuam legíveis no zoom do admin). Navegador que não gera WebP (Safari antigo)
+// cai para JPEG 0,9. A regravação só fica se sair pelo menos 10% menor; senão vai a original.
+// Lado maior limitado a 3072px (uma foto de 12MP, 4000x3000, mantém ~59% dos pixels).
 
 const DEFAULT_MAX_BYTES = 3 * 1024 * 1024; // 3MB por foto
 const MAX_DIMENSION = 3072;
+const WEBP_QUALITY = 0.85;
+const JPEG_QUALITY = 0.9;
+const MIN_QUALITY = 0.6;
+/** A regravação só substitui a original se economizar pelo menos isto. */
+const MIN_SAVING = 0.1;
 
-function canvasToBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+export type EncodedFormat = { type: "image/webp" | "image/jpeg"; ext: "webp" | "jpg"; quality: number };
+
+let formatPromise: Promise<EncodedFormat> | null = null;
+
+/** WebP se o navegador sabe gerar (o Safari antigo devolve PNG quando pede WebP), senão JPEG. */
+export function preferredFormat(): Promise<EncodedFormat> {
+  if (!formatPromise) {
+    formatPromise = new Promise<EncodedFormat>((resolve) => {
+      const jpeg: EncodedFormat = { type: "image/jpeg", ext: "jpg", quality: JPEG_QUALITY };
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2;
+        canvas.height = 2;
+        canvas.toBlob(
+          (b) => resolve(b?.type === "image/webp" ? { type: "image/webp", ext: "webp", quality: WEBP_QUALITY } : jpeg),
+          "image/webp",
+          WEBP_QUALITY,
+        );
+      } catch {
+        resolve(jpeg);
+      }
+    });
+  }
+  return formatPromise;
+}
+
+/** Extensão do arquivo para o tipo da foto (para montar o caminho no Storage). */
+export const imageExt = (type: string | undefined): string =>
+  type === "image/webp" ? "webp" : type === "image/png" ? "png" : "jpg";
+
+/** Grava o canvas no formato preferido. `quality` opcional, para baixar quando passa do limite. */
+export async function encodeCanvas(canvas: HTMLCanvasElement, quality?: number): Promise<Blob | null> {
+  const fmt = await preferredFormat();
+  return new Promise((resolve) => canvas.toBlob(resolve, fmt.type, quality ?? fmt.quality));
 }
 
 // Copia a foto para a memória. Em celular Android o arquivo escolhido na câmera/galeria continua preso ao disco/app da câmera
@@ -22,12 +62,24 @@ async function detachInMemory(file: File): Promise<File> {
   return new File([buffer], file.name, { type: file.type, lastModified: file.lastModified });
 }
 
-/** `unreadable`: a foto não pôde ser lida ou o navegador não consegue abri-la (ex.: HEIC no Android) - deve ser tirada de novo. */
-export async function compressImageIfNeeded(file: File, maxSizeBytes: number = DEFAULT_MAX_BYTES): Promise<{ file: File; wasCompressed: boolean; unreadable?: boolean }> {
-  if (!file.type.startsWith("image/")) {
-    return { file, wasCompressed: false };
-  }
+// Uma foto por vez: agora toda foto passa pelo canvas (12MP = ~48MB de memória cada) e o relatório
+// processa várias escolhidas de uma vez; em paralelo, celular fraco fechava a aba por falta de memória.
+let queue: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task, task);
+  queue = run.catch(() => undefined);
+  return run;
+}
 
+/** `unreadable`: a foto não pôde ser lida ou o navegador não consegue abri-la (ex.: HEIC no Android) - deve ser tirada de novo. */
+export function compressImageIfNeeded(file: File, maxSizeBytes: number = DEFAULT_MAX_BYTES): Promise<{ file: File; wasCompressed: boolean; unreadable?: boolean }> {
+  if (!file.type.startsWith("image/")) {
+    return Promise.resolve({ file, wasCompressed: false });
+  }
+  return oneAtATime(() => compress(file, maxSizeBytes));
+}
+
+async function compress(file: File, maxSizeBytes: number): Promise<{ file: File; wasCompressed: boolean; unreadable?: boolean }> {
   let objectUrl: string | null = null;
   try {
     objectUrl = URL.createObjectURL(file);
@@ -40,9 +92,7 @@ export async function compressImageIfNeeded(file: File, maxSizeBytes: number = D
 
     const longest = Math.max(img.naturalWidth, img.naturalHeight);
     const scale = Math.min(1, MAX_DIMENSION / longest);
-    if (scale === 1 && file.size <= maxSizeBytes) {
-      return { file: await detachInMemory(file), wasCompressed: false };
-    }
+    const mustShrink = scale < 1 || file.size > maxSizeBytes;
 
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(img.naturalWidth * scale);
@@ -51,19 +101,22 @@ export async function compressImageIfNeeded(file: File, maxSizeBytes: number = D
     if (!ctx) return { file: await detachInMemory(file), wasCompressed: false };
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    let quality = 0.9;
-    let blob = await canvasToBlob(canvas, quality);
-    while (blob && blob.size > maxSizeBytes && quality > 0.6) {
+    const fmt = await preferredFormat();
+    let quality = fmt.quality;
+    let blob = await encodeCanvas(canvas, quality);
+    while (blob && blob.size > maxSizeBytes && quality > MIN_QUALITY) {
       quality -= 0.05;
-      blob = await canvasToBlob(canvas, quality);
+      blob = await encodeCanvas(canvas, quality);
     }
 
-    if (!blob || blob.size >= file.size) {
+    // Sem limite estourado, a regravação só compensa se economizar de verdade.
+    const limit = mustShrink ? file.size : file.size * (1 - MIN_SAVING);
+    if (!blob || blob.size >= limit) {
       return { file: await detachInMemory(file), wasCompressed: false };
     }
 
-    const compressedName = file.name.replace(/\.\w+$/, "") + ".jpg";
-    const compressedFile = new File([blob], compressedName, { type: "image/jpeg", lastModified: Date.now() });
+    const compressedName = file.name.replace(/\.\w+$/, "") + "." + fmt.ext;
+    const compressedFile = new File([blob], compressedName, { type: blob.type || fmt.type, lastModified: Date.now() });
     return { file: compressedFile, wasCompressed: true };
   } catch (e) {
     // Formato que o navegador não abre (HEIC) ou arquivo ilegível: a foto não apareceria no PDF nem no sistema.

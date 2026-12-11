@@ -1,6 +1,7 @@
 import type { VehicleFuelLog, VehicleKmLog } from "@/lib/data";
 import { deleteChecklistPhotos, getChecklistPhotos, putChecklistPhotos, type ChecklistPhotoSet } from "@/lib/checklistPhotoStore";
 import { deleteFuelPhotos, getFuelPhotos, putFuelPhotos, type FuelPhotos } from "@/lib/fuelPhotoStore";
+import { imageExt } from "@/lib/imageCompression";
 import { CHECKLIST_SLOTS, extraName, photoPath, type ChecklistExtra, type ChecklistSlot } from "@/lib/vehicleChecklist";
 import { fuelCheckService } from "@/services/fuelCheckService";
 import { vehicleService } from "@/services/supabase/vehicleService";
@@ -172,11 +173,11 @@ async function sendChecklist(id: string, data: ChecklistQueueData, unidadeId: st
     for (const slot of CHECKLIST_SLOTS) {
         const blob = photos.slots[slot.key];
         if (!blob) throw new Error(`CHECKLIST_INCOMPLETO: falta a foto ${slot.key}`);
-        paths[slot.key] = await vehicleChecklistService.uploadPhoto(blob, photoPath(target, slot.key));
+        paths[slot.key] = await vehicleChecklistService.uploadPhoto(blob, photoPath(target, slot.key, imageExt(blob.type)));
     }
     const extras: ChecklistExtra[] = [];
     for (const [i, extra] of photos.extras.entries()) {
-        extras.push({ path: await vehicleChecklistService.uploadPhoto(extra.blob, photoPath(target, extraName(i))), ...(extra.label ? { label: extra.label } : {}) });
+        extras.push({ path: await vehicleChecklistService.uploadPhoto(extra.blob, photoPath(target, extraName(i), imageExt(extra.blob.type))), ...(extra.label ? { label: extra.label } : {}) });
     }
     await vehicleChecklistService.create({ ...data, id, photos: paths, extras }, folder);
 }

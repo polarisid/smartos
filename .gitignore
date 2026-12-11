@@ -54,3 +54,6 @@ firestore-debug.log
 /cache/
 /server/
 /static/
+
+# script de recompressão de fotos
+scripts/.recompress-log/

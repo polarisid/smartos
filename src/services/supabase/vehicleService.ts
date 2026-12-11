@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { imageExt } from "@/lib/imageCompression";
 import { type Vehicle, type VehicleKmLog, type VehicleFuelLog, type VehicleFuelType, type VehicleOwnership } from "@/lib/data";
 
 type VehicleInput = Omit<Vehicle, 'id'>;
@@ -241,7 +242,7 @@ export const vehicleService = {
 
   /** Envia a foto de um abastecimento e devolve o caminho. Reenviar a mesma (fila offline) não é erro. */
   async uploadFuelPhoto(file: Blob, target: { unidadeId: string | null; vehicleId: string; logId: string; kind: 'painel' | 'cupom' }): Promise<string> {
-    const path = `${target.unidadeId || 'sem-unidade'}/${target.vehicleId}/${target.logId}-${target.kind}.jpg`;
+    const path = `${target.unidadeId || 'sem-unidade'}/${target.vehicleId}/${target.logId}-${target.kind}.${imageExt(file.type)}`;
     const { error } = await supabase.storage.from(FUEL_BUCKET).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
     if (error && !/already exists|duplicate/i.test(error.message)) throw error;
     return path;
