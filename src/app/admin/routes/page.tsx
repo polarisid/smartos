@@ -66,6 +66,7 @@ import { Progress } from "@/components/ui/progress";
 import { triggerWebhook } from "@/lib/webhook";
 import { dropStaleReallocated, putStopBack, reallocationTargets, stopVisitDay, wasReallocatedInto } from "@/lib/routeStops";
 import { SendConfirmationButton } from "@/components/routes/SendConfirmationButton";
+import { BulkConfirmationButton } from "@/components/routes/BulkConfirmationButton";
 import { cycleMessageStatus, markMessageSent, messageStatusOf } from "@/lib/routeConfirmation";
 import { RouteCreationWizard } from "@/components/routes/RouteCreationWizard";
 import { RouteSplitPlannerWizard } from "@/components/routes/RouteSplitPlannerWizard";
@@ -1591,7 +1592,13 @@ function RouteForm({
                                     </PopoverContent>
                                 </Popover>
                             </div>
-                            <span className="text-xs text-muted-foreground">{parsedStops.length} parada(s)</span>
+                            <div className="flex items-center gap-2">
+                                <BulkConfirmationButton
+                                    stops={parsedStops}
+                                    onSent={(so) => applyStopChange(cs => cs.map(s => s.serviceOrder === so ? markMessageSent(s) : s))}
+                                />
+                                <span className="text-xs text-muted-foreground">{parsedStops.length} parada(s)</span>
+                            </div>
                         </div>
                     </div>
 
