@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { AlertTriangle, Camera, CheckCircle2, Loader2, MapPin } from "lucide-react";
@@ -10,24 +10,37 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import type { Vehicle, VehicleFuelLog, VehicleFuelType } from "@/lib/data";
+import type { FuelPhotoTimes, Vehicle, VehicleFuelLog, VehicleFuelType } from "@/lib/data";
 import { auditFuelLogs, type FuelFlag } from "@/lib/fuelAudit";
 import { getCurrentPlace, PLACE_FAIL_MESSAGE } from "@/lib/geolocation";
-import { compressImageIfNeeded } from "@/lib/imageCompression";
+import { photoTime, stampPhoto, stampTime } from "@/lib/photoStamp";
+import { parseKm } from "@/lib/odometer";
 import { flushVehicleQueue, saveFuel } from "@/lib/offlineVehicleQueue";
 import { fuelCheckService } from "@/services/fuelCheckService";
 import { vehicleService } from "@/services/supabase/vehicleService";
+import { OdometerField, useOdometerAi } from "@/components/vehicles/OdometerField";
 
-const PHOTO_MAX_BYTES = 1.2 * 1024 * 1024;
 const DRAFT = "draft";
+
+// As três fotos do comprovante. A chave é a mesma usada em photo_times.
+type PhotoKind = keyof FuelPhotoTimes;
+type TakenPhoto = { blob: Blob; takenAt: string };
+const PHOTO_STAMP: Record<PhotoKind, string> = {
+  painel: "PAINEL ANTES DE ABASTECER",
+  painel_depois: "PAINEL DEPOIS DE ABASTECER",
+  cupom: "CUPOM / NOTA FISCAL",
+};
+const hourLabel = (iso: string) => format(new Date(iso), "HH:mm");
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const kmFmt = (n: number) => n.toLocaleString("pt-BR");
-const toInt = (s: string) => (s.trim() === "" ? undefined : Math.round(Number(s.replace(",", "."))));
+// Km: "90.650" é 90650 (ver parseKm).
+const toInt = parseKm;
 const toDec = (s: string) => (s.trim() === "" ? undefined : Number(s.replace(",", ".")));
 
-function PhotoField({ id, label, hint, file, onPick }: { id: string; label: string; hint: string; file: File | null; onPick: (f: File | null) => void }) {
+function PhotoField({ id, label, hint, photo, onPick }: { id: string; label: string; hint: string; photo?: TakenPhoto; onPick: (f: File | null) => void }) {
   const [url, setUrl] = useState<string | null>(null);
+  const file = photo?.blob;
   useEffect(() => {
     if (!file) { setUrl(null); return; }
     const u = URL.createObjectURL(file);
@@ -46,6 +59,7 @@ function PhotoField({ id, label, hint, file, onPick }: { id: string; label: stri
           <><Camera className="h-6 w-6" /> {hint}</>
         )}
       </label>
+      {photo && <p className="text-xs text-muted-foreground">Tirada às {hourLabel(photo.takenAt)} · toque para trocar</p>}
       <input id={id} type="file" accept="image/*" capture="environment" className="sr-only" onChange={e => { onPick(e.target.files?.[0] ?? null); e.target.value = ""; }} />
     </div>
   );
@@ -76,15 +90,16 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
   const [fuelType, setFuelType] = useState<VehicleFuelType | "">(vehicle.fuelType && vehicle.fuelType !== "flex" ? vehicle.fuelType : "");
   const [fullTank, setFullTank] = useState(true);
   const [station, setStation] = useState("");
-  const [panelPhoto, setPanelPhoto] = useState<File | null>(null);
-  const [receiptPhoto, setReceiptPhoto] = useState<File | null>(null);
+  const [photos, setPhotos] = useState<Partial<Record<PhotoKind, TakenPhoto>>>({});
   const [justification, setJustification] = useState("");
   const [saving, setSaving] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
   const [lateJustification, setLateJustification] = useState("");
 
-  // Vazio de propósito: o km vem do que o técnico lê no painel, não do último registro.
+  // Vazio de propósito: o km vem do painel (a IA lê na foto de antes e preenche), não do último registro.
   const lastKnown = vehicle.currentOdometerKm;
+  const odoAi = useOdometerAi(km => setOdometer(cur => (cur.trim() === "" ? String(km) : cur)));
+  const odoRef = useRef<HTMLInputElement>(null);
 
   const { data: history = [] } = useQuery({
     queryKey: ["vehicle-fuel-logs", "form", unidadeId, vehicle.id],
@@ -107,25 +122,31 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
     return auditFuelLogs([...history, draft], new Map([[vehicle.id, vehicle]])).get(DRAFT) ?? [];
   }, [numbersOk, odo, lit, val, fuelType, fullTank, history, vehicle]);
 
-  const pickPhoto = async (file: File | null, set: (f: File | null) => void) => {
-    if (!file) return;
-    const r = await compressImageIfNeeded(file, PHOTO_MAX_BYTES);
-    if (r.unreadable) {
-      toast({ variant: "destructive", title: "Não deu para ler a foto", description: "Tire outra foto." });
-      return;
-    }
-    set(r.file);
-  };
-
   const fail = (title: string, description?: string) => { toast({ variant: "destructive", title, description }); };
+
+  // A foto sai com data e hora (as do arquivo da câmera), o que ela é, a placa e quem tirou, gravados na imagem.
+  const pickPhoto = async (file: File | null, kind: PhotoKind) => {
+    if (!file) return;
+    const t = photoTime(file.lastModified);
+    if (t.problem === "antiga") return fail("Foto antiga", `Essa foto é de ${stampTime(t.takenAt)}. Tire a foto agora, pela câmera.`);
+    if (t.problem === "futuro") return fail("Data do celular errada", "Acerte a data e a hora do celular e tire a foto de novo.");
+    try {
+      const blob = await stampPhoto(file, [stampTime(t.takenAt), `${PHOTO_STAMP[kind]} · ${vehicle.plate}`, ...(userName ? [userName] : [])]);
+      setPhotos(p => ({ ...p, [kind]: { blob, takenAt: t.takenAt.toISOString() } }));
+      if (kind === "painel") void odoAi.read(blob);
+    } catch (e) {
+      console.warn("Foto ilegível", e);
+      fail("Não deu para ler a foto", "Tire outra foto.");
+    }
+  };
 
   const readPhotos = async (logId: string, saved: Omit<VehicleFuelLog, "id">) => {
     setCheck({ state: "lendo" });
     try {
       const r = await fuelCheckService.read(logId);
       const log: VehicleFuelLog = {
-        ...saved, id: logId, createdAt: new Date().toISOString(), panelPath: "painel", receiptPath: "cupom",
-        aiReading: r.reading, aiCheckedAt: r.checkedAt, panelHash: r.panelHash, receiptHash: r.receiptHash,
+        ...saved, id: logId, createdAt: new Date().toISOString(), panelPath: "painel", panelAfterPath: "painel-depois", receiptPath: "cupom",
+        aiReading: r.reading, aiCheckedAt: r.checkedAt, panelHash: r.panelHash, panelAfterHash: r.panelAfterHash, receiptHash: r.receiptHash,
       };
       const flags = auditFuelLogs([...history, log], new Map([[vehicle.id, vehicle]])).get(logId) ?? [];
       setCheck(flags.length ? { state: "ressalva", logId, flags, justified: !!saved.justification } : { state: "ok" });
@@ -136,10 +157,15 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
   };
 
   const register = async () => {
-    if (odo === undefined || Number.isNaN(odo) || odo < 0) return fail("Informe o hodômetro");
+    if (odo === undefined || Number.isNaN(odo) || odo < 0) {
+      odoRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      odoRef.current?.focus();
+      return fail("Falta o hodômetro", "Digite o km do painel no campo em destaque.");
+    }
     if (!lit || !(lit > 0) || !val || !(val > 0)) return fail("Informe litros e valor", "Os dois precisam ser maiores que zero.");
     if (vehicle.fuelType === "flex" && !fuelType) return fail("Escolha o combustível", "Gasolina ou etanol.");
-    if (!panelPhoto || !receiptPhoto) return fail("Faltam as fotos", "Tire a foto do painel (hodômetro) e a do cupom ou nota fiscal.");
+    const missing = [!photos.painel && "painel antes", !photos.painel_depois && "painel depois", !photos.cupom && "cupom"].filter(Boolean);
+    if (missing.length) return fail("Faltam as fotos", `Falta: ${missing.join(", ")}.`);
     if (draftFlags.length > 0 && !justification.trim()) return fail("Explique o que está fora do normal", "Preencha a justificativa.");
 
     setSaving(true);
@@ -152,11 +178,13 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
         vehicleId: vehicle.id, fuelDate: format(new Date(), "yyyy-MM-dd"), odometerKm: odo, liters: lit,
         totalValue: val, fuelType: fuelType || undefined, fullTank, station: station.trim() || undefined,
         createdByName: userName, routeId, justification: justification.trim() || undefined,
+        photoTimes: Object.fromEntries(Object.entries(photos).map(([k, p]) => [k, p!.takenAt])) as FuelPhotoTimes,
         ...(loc.ok ? { latitude: loc.place.latitude, longitude: loc.place.longitude, locationAccuracyM: loc.place.accuracyM } : {}),
       };
-      const r = await saveFuel(data, unidadeId, { panel: panelPhoto, receipt: receiptPhoto });
+      const r = await saveFuel(data, unidadeId, { panel: photos.painel!.blob, panelAfter: photos.painel_depois!.blob, receipt: photos.cupom!.blob });
       setOdometer(""); setLiters(""); setValue(""); setStation(""); setJustification("");
-      setPanelPhoto(null); setReceiptPhoto(null);
+      setPhotos({});
+      odoAi.reset();
       if (!loc.ok) toast({ variant: "destructive", title: "Salvo sem localização", description: PLACE_FAIL_MESSAGE[loc.reason] });
       if (r.queued) {
         toast({ title: "Guardado no aparelho", description: "Sem conexão agora: será enviado sozinho, com as fotos." });
@@ -216,18 +244,23 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
       <Card>
         <CardHeader>
           <CardTitle>Registrar abastecimento</CardTitle>
-          <CardDescription>Pago no cartão corporativo. Fotos do painel e do cupom (ou nota fiscal) são obrigatórias.</CardDescription>
+          <CardDescription>
+            Pago no cartão corporativo. Três fotos obrigatórias, tiradas na hora: o painel antes de abastecer, o painel
+            depois e o cupom (ou nota fiscal). A data e a hora saem gravadas na foto.
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid grid-cols-2 gap-3">
-            <PhotoField id="fuel-panel" label="Foto do painel" hint="Hodômetro visível" file={panelPhoto} onPick={f => pickPhoto(f, setPanelPhoto)} />
-            <PhotoField id="fuel-receipt" label="Cupom ou nota fiscal" hint="Inteiro e nítido" file={receiptPhoto} onPick={f => pickPhoto(f, setReceiptPhoto)} />
+            <PhotoField id="fuel-panel" label="1. Painel antes" hint="Antes de abastecer: hodômetro e marcador de combustível" photo={photos.painel} onPick={f => pickPhoto(f, "painel")} />
+            <PhotoField id="fuel-panel-after" label="2. Painel depois" hint="Depois de abastecer: marcador subiu" photo={photos.painel_depois} onPick={f => pickPhoto(f, "painel_depois")} />
+            <PhotoField id="fuel-receipt" label="3. Cupom ou nota fiscal" hint="Inteiro e nítido" photo={photos.cupom} onPick={f => pickPhoto(f, "cupom")} />
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor="fodo">Hodômetro (km)</Label>
-            <Input id="fodo" inputMode="numeric" className="h-12 text-lg" value={odometer} onChange={e => setOdometer(e.target.value)} />
+          <OdometerField
+            ref={odoRef} id="fodo" label="Hodômetro" value={odometer} onChange={setOdometer} ai={odoAi.ai}
+            missing={odo === undefined && !!photos.painel && !!photos.painel_depois && !!photos.cupom}
+          >
             {lastKnown != null && <p className="text-xs text-muted-foreground">Último registrado: {kmFmt(lastKnown)} km</p>}
-          </div>
+          </OdometerField>
           {vehicle.fuelType === "flex" && (
             <div className="grid gap-2">
               <Label>Combustível</Label>

@@ -55,9 +55,15 @@ export type Vehicle = {
   kmlTolerancePct?: number;
 };
 
+/** Hora (ISO) em que cada foto do abastecimento foi tirada. */
+export type FuelPhotoTimes = { painel?: string; painel_depois?: string; cupom?: string };
+
 /** O que a IA leu nas fotos do abastecimento. Campo ausente = não deu para ler. */
 export type FuelAiReading = {
-  panel?: { isDashboard: boolean; odometerKm?: number };
+  /** Painel antes de abastecer. fuelLevel: marcador de combustível de 0 (vazio) a 1 (cheio). */
+  panel?: { isDashboard: boolean; odometerKm?: number; fuelLevel?: number };
+  /** Painel depois de abastecer. */
+  panelAfter?: { isDashboard: boolean; odometerKm?: number; fuelLevel?: number };
   receipt?: {
     isReceipt: boolean;
     liters?: number;
@@ -98,14 +104,18 @@ export type VehicleFuelLog = {
   createdBy?: string;
   /** ISO */
   createdAt?: string;
-  /** Fotos no bucket vehicle-fuel-proofs: painel (hodômetro) e cupom. */
+  /** Fotos no bucket vehicle-fuel-proofs: painel antes de abastecer (hodômetro), painel depois e cupom. */
   panelPath?: string;
+  panelAfterPath?: string;
   receiptPath?: string;
+  /** Hora em que cada foto foi tirada (a mesma gravada na imagem). */
+  photoTimes?: FuelPhotoTimes;
   /** Explicação de quem lançou quando há algo fora da curva. */
   justification?: string;
   aiReading?: FuelAiReading;
   aiCheckedAt?: string;
   panelHash?: string;
+  panelAfterHash?: string;
   receiptHash?: string;
   reviewStatus?: 'aprovado' | 'reprovado';
   reviewNote?: string;

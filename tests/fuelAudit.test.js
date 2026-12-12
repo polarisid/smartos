@@ -108,3 +108,65 @@ test("normalizeFuelReading limpa o que vier estranho", () => {
     assert.deepEqual(r.receipt, { isReceipt: true, liters: 35.12, totalValue: 210.5, fuelType: "etanol" });
     assert.deepEqual(lib.normalizeFuelReading(null, { panel: true, receipt: false }), { panel: { isDashboard: false } });
 });
+
+test("painel antes e depois: km igual, marcador subindo e fotos na ordem não geram ressalva", () => {
+    const times = { painel: "2026-12-01T10:00:00Z", painel_depois: "2026-12-01T10:06:00Z", cupom: "2026-12-01T10:07:00Z" };
+    const log = fill({
+        odometerKm: 1000, proofRequired: true, panelPath: "p", panelAfterPath: "pd", receiptPath: "c", photoTimes: times,
+        panelHash: "h1", panelAfterHash: "h2", receiptHash: "h3",
+        aiReading: { panel: { isDashboard: true, odometerKm: 1000, fuelLevel: 0.2 }, panelAfter: { isDashboard: true, odometerKm: 1000, fuelLevel: 1 }, receipt: { isReceipt: true, liters: 40, totalValue: 240 } },
+    });
+    assert.deepEqual(codes(lib.auditFuelLogs([log], fleet()), log), []);
+});
+
+test("painel antes e depois: marcador parado, km diferente, mesma foto e ordem trocada", () => {
+    // Sem cupom lido e sem exigir foto: só as regras do painel entram.
+    const base = { panelPath: "p", panelAfterPath: "pd" };
+    const stuck = fill({ ...base, aiReading: { panel: { isDashboard: true, odometerKm: 1000, fuelLevel: 0.5 }, panelAfter: { isDashboard: true, odometerKm: 1000, fuelLevel: 0.55 } } });
+    assert.ok(codes(lib.auditFuelLogs([stuck], fleet()), stuck).includes("marcador"));
+
+    const notFull = fill({ ...base, aiReading: { panel: { isDashboard: true, odometerKm: 1000, fuelLevel: 0.25 }, panelAfter: { isDashboard: true, odometerKm: 1000, fuelLevel: 0.6 } } });
+    assert.deepEqual(codes(lib.auditFuelLogs([notFull], fleet()), notFull), ["marcador_cheio"]);
+    const partial = fill({ ...base, fullTank: false, aiReading: notFull.aiReading });
+    assert.deepEqual(codes(lib.auditFuelLogs([partial], fleet()), partial), []);
+
+    const otherCar = fill({ ...base, aiReading: { panel: { isDashboard: true, odometerKm: 1000 }, panelAfter: { isDashboard: true, odometerKm: 1800 } } });
+    assert.deepEqual(codes(lib.auditFuelLogs([otherCar], fleet()), otherCar), ["km_antes_depois"]);
+
+    const same = fill({ ...base, panelHash: "x", panelAfterHash: "x" });
+    assert.ok(codes(lib.auditFuelLogs([same], fleet()), same).includes("fotos_iguais"));
+
+    const swapped = fill({ ...base, photoTimes: { painel: "2026-12-01T10:10:00Z", painel_depois: "2026-12-01T10:00:00Z" } });
+    assert.deepEqual(codes(lib.auditFuelLogs([swapped], fleet()), swapped), ["ordem_fotos"]);
+    const far = fill({ ...base, photoTimes: { painel: "2026-12-01T07:00:00Z", painel_depois: "2026-12-01T10:00:00Z" } });
+    assert.deepEqual(codes(lib.auditFuelLogs([far], fleet()), far), ["fotos_distantes"]);
+});
+
+test("foto do painel depois só é exigida nos lançamentos novos (com hora das fotos)", () => {
+    const old = fill({ proofRequired: true, panelPath: "p", receiptPath: "c" });
+    assert.deepEqual(codes(lib.auditFuelLogs([old], fleet()), old), []);
+    const fresh = fill({ proofRequired: true, panelPath: "p", receiptPath: "c", photoTimes: { painel: "2026-12-01T10:00:00Z", cupom: "2026-12-01T10:05:00Z" } });
+    const flags = lib.auditFuelLogs([fresh], fleet()).get(fresh.id);
+    assert.deepEqual(flags.map(f => f.code), ["sem_foto"]);
+    assert.equal(flags[0].message, "Sem foto do painel depois");
+    const none = fill({ proofRequired: true, photoTimes: {} });
+    assert.equal(lib.auditFuelLogs([none], fleet()).get(none.id)[0].message, "Sem foto do painel antes, do painel depois e do cupom");
+});
+
+test("foto do painel depois repetida de outro abastecimento é acusada", () => {
+    const a = fill({ panelAfterHash: "z" });
+    const b = fill({ odometerKm: 1400, fuelDate: "2026-12-04", totalValue: 241, panelAfterHash: "z" });
+    assert.ok(codes(lib.auditFuelLogs([a, b], fleet()), b).includes("foto_repetida"));
+});
+
+test("leitura da IA: marcador de 0 a 1, porcentagem e vazio", () => {
+    const r = lib.normalizeFuelReading(
+        { panel: { isDashboard: true, odometerKm: "45.230", fuelLevel: 25 }, panelAfter: { isDashboard: true, odometerKm: 45230, fuelLevel: 0 } },
+        { panel: true, panelAfter: true, receipt: false },
+    );
+    assert.deepEqual(r.panel, { isDashboard: true, odometerKm: 45230, fuelLevel: 0.25 });
+    assert.deepEqual(r.panelAfter, { isDashboard: true, odometerKm: 45230, fuelLevel: 0 });
+    const junk = lib.normalizeFuelReading({ panel: { isDashboard: true, fuelLevel: "muito" } }, { panel: true, receipt: false });
+    assert.deepEqual(junk.panel, { isDashboard: true });
+    assert.equal(lib.normalizeFuelReading({}, { panel: true, receipt: false }).panelAfter, undefined);
+});

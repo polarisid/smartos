@@ -81,11 +81,14 @@ const fuelLogFromDb = (row: any): VehicleFuelLog => ({
   createdBy: row.created_by ?? undefined,
   createdAt: row.created_at ?? undefined,
   panelPath: row.panel_path ?? undefined,
+  panelAfterPath: row.panel_after_path ?? undefined,
   receiptPath: row.receipt_path ?? undefined,
+  photoTimes: row.photo_times ?? undefined,
   justification: row.justification ?? undefined,
   aiReading: row.ai_reading ?? undefined,
   aiCheckedAt: row.ai_checked_at ?? undefined,
   panelHash: row.panel_hash ?? undefined,
+  panelAfterHash: row.panel_after_hash ?? undefined,
   receiptHash: row.receipt_hash ?? undefined,
   reviewStatus: row.review_status ?? undefined,
   reviewNote: row.review_note ?? undefined,
@@ -234,6 +237,9 @@ export const vehicleService = {
         // Só quando há valor: lançamentos sem foto não dependem das colunas novas.
         ...(data.panelPath ? { panel_path: data.panelPath } : {}),
         ...(data.receiptPath ? { receipt_path: data.receiptPath } : {}),
+        // Colunas da migration 54: só vão quando há valor (lançamento antigo da fila continua subindo sem elas).
+        ...(data.panelAfterPath ? { panel_after_path: data.panelAfterPath } : {}),
+        ...(data.photoTimes && Object.keys(data.photoTimes).length ? { photo_times: data.photoTimes } : {}),
         ...(data.justification ? { justification: data.justification } : {}),
         ...(unidadeId ? { unidade_id: unidadeId } : {}),
       } as any)
@@ -247,7 +253,7 @@ export const vehicleService = {
   },
 
   /** Envia a foto de um abastecimento e devolve o caminho. Reenviar a mesma (fila offline) não é erro. */
-  async uploadFuelPhoto(file: Blob, target: { unidadeId: string | null; vehicleId: string; logId: string; kind: 'painel' | 'cupom' }): Promise<string> {
+  async uploadFuelPhoto(file: Blob, target: { unidadeId: string | null; vehicleId: string; logId: string; kind: 'painel' | 'painel-depois' | 'cupom' }): Promise<string> {
     const path = `${target.unidadeId || 'sem-unidade'}/${target.vehicleId}/${target.logId}-${target.kind}.${imageExt(file.type)}`;
     const { error } = await supabase.storage.from(FUEL_BUCKET).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
     if (error && !/already exists|duplicate/i.test(error.message)) throw error;

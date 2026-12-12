@@ -119,7 +119,7 @@ function SummaryTable({ title, first, rows }: { title: string; first: string; ro
   );
 }
 
-function Photo({ path, label }: { path?: string; label: string }) {
+function Photo({ path, label, caption }: { path?: string; label: string; caption?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -144,9 +144,15 @@ function Photo({ path, label }: { path?: string; label: string }) {
           </a>
         )}
       </div>
+      {caption && <p className="text-xs text-muted-foreground">{caption}</p>}
     </div>
   );
 }
+
+const photoCaption = (taken?: string, level?: number) => [
+  taken && `Tirada ${format(new Date(taken), "dd/MM 'às' HH:mm")}`,
+  level != null && `marcador: ${level >= 0.97 ? "cheio" : level <= 0.03 ? "vazio" : `${Math.round(level * 100)}%`}`,
+].filter(Boolean).join(" · ") || undefined;
 
 function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
   log: VehicleFuelLog; vehicle?: Vehicle; who: string; flags: FuelFlag[]; onClose: () => void; onChanged: () => void;
@@ -230,10 +236,19 @@ function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
         )}
         {log.justification && <p className="rounded-md border p-3 text-sm"><span className="font-medium">Justificativa:</span> {log.justification}</p>}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Photo path={log.panelPath} label="Painel" />
-          <Photo path={log.receiptPath} label="Cupom / NF" />
-        </div>
+        {/* Lançamentos antigos têm só painel e cupom; os novos, painel antes, painel depois e cupom. */}
+        {log.panelAfterPath || log.photoTimes ? (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Photo path={log.panelPath} label="Painel antes" caption={photoCaption(log.photoTimes?.painel, read?.panel?.fuelLevel)} />
+            <Photo path={log.panelAfterPath} label="Painel depois" caption={photoCaption(log.photoTimes?.painel_depois, read?.panelAfter?.fuelLevel)} />
+            <Photo path={log.receiptPath} label="Cupom / NF" caption={photoCaption(log.photoTimes?.cupom)} />
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Photo path={log.panelPath} label="Painel" />
+            <Photo path={log.receiptPath} label="Cupom / NF" />
+          </div>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1">

@@ -13,12 +13,19 @@ export const ODOMETER_AI_TOLERANCE_KM = 5;
 const PRICE_ALERT = 0.12;
 const PRICE_WINDOW_DAYS = 45;
 const PRICE_MIN_SAMPLES = 3;
+/** O marcador precisa subir pelo menos isso entre a foto de antes e a de depois (0 a 1). */
+const GAUGE_MIN_RISE = 0.1;
+/** "Tanque cheio" com o marcador abaixo disso na foto de depois vira ressalva. */
+const GAUGE_FULL = 0.85;
+/** Mais que isso entre a foto de antes e a de depois não parece o mesmo abastecimento. */
+const PHOTO_GAP_MAX_MIN = 120;
 /** Etanol rende por volta de 70% da gasolina; usado quando o veículo flex não tem a referência de etanol. */
 const ETHANOL_RATIO = 0.7;
 
 const num = (n: number, digits = 1) => n.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const km = (n: number) => n.toLocaleString("pt-BR");
 const brl = (n: number) => `R$ ${num(n, 2)}`;
+const gauge = (level: number) => (level >= 0.97 ? "cheio" : level <= 0.03 ? "vazio" : `${Math.round(level * 100)}%`);
 const plateKey = (s?: string) => (s || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 const dayNumber = (iso: string) => Math.round(Date.parse(`${iso}T12:00:00Z`) / 86400000);
 const order = (a: VehicleFuelLog, b: VehicleFuelLog) =>
@@ -63,6 +70,24 @@ function aiFlags(log: VehicleFuelLog, vehicle: Vehicle | undefined, reading: Fue
     else if (Math.abs(read - log.odometerKm) > ODOMETER_AI_TOLERANCE_KM) add("km_painel", "alta", `Painel mostra ${km(read)} km, mas foi informado ${km(log.odometerKm)} km`);
   }
 
+  if (log.panelAfterPath) {
+    const after = reading.panelAfter;
+    if (!after?.isDashboard) add("painel_depois_ilegivel", "media", "A IA não reconheceu o painel na foto de depois do abastecimento");
+    else {
+      // O hodômetro não muda enquanto abastece: o de depois tem que bater com o de antes (ou com o informado).
+      const ref = reading.panel?.odometerKm ?? log.odometerKm;
+      if (after.odometerKm != null && Math.abs(after.odometerKm - ref) > ODOMETER_AI_TOLERANCE_KM) {
+        add("km_antes_depois", "alta", `Painel de depois mostra ${km(after.odometerKm)} km e o de antes ${km(ref)} km: não parecem do mesmo abastecimento`);
+      }
+      const before = reading.panel?.fuelLevel;
+      if (before != null && after.fuelLevel != null && after.fuelLevel < before + GAUGE_MIN_RISE) {
+        add("marcador", "alta", `O marcador de combustível não subiu (antes ${gauge(before)}, depois ${gauge(after.fuelLevel)})`);
+      } else if (log.fullTank && after.fuelLevel != null && after.fuelLevel < GAUGE_FULL) {
+        add("marcador_cheio", "media", `Informado tanque cheio, mas o marcador depois mostra ${gauge(after.fuelLevel)}`);
+      }
+    }
+  }
+
   if (log.receiptPath) {
     const r = reading.receipt;
     if (!r?.isReceipt || (r.liters == null && r.totalValue == null)) {
@@ -95,9 +120,22 @@ export function auditFuelLogs(logs: VehicleFuelLog[], vehicles: Map<string, Vehi
     const flags: FuelFlag[] = [];
     const add = (code: string, severity: FuelFlag["severity"], message: string) => flags.push({ code, severity, message });
 
-    if (log.proofRequired && (!log.panelPath || !log.receiptPath)) {
-      add("sem_foto", "alta", !log.panelPath && !log.receiptPath ? "Sem foto do painel e do cupom" : !log.panelPath ? "Sem foto do painel" : "Sem foto do cupom");
+    if (log.proofRequired) {
+      // A foto de depois só é exigida dos lançamentos feitos na versão que pede (os que têm a hora das fotos).
+      const missing = [
+        !log.panelPath && (log.photoTimes ? "do painel antes" : "do painel"),
+        log.photoTimes && !log.panelAfterPath && "do painel depois",
+        !log.receiptPath && "do cupom",
+      ].filter((m): m is string => !!m);
+      if (missing.length) add("sem_foto", "alta", `Sem foto ${missing.length > 1 ? `${missing.slice(0, -1).join(", ")} e ${missing[missing.length - 1]}` : missing[0]}`);
     }
+    const times = log.photoTimes;
+    if (times?.painel && times.painel_depois) {
+      const gapMin = (Date.parse(times.painel_depois) - Date.parse(times.painel)) / 60000;
+      if (gapMin < 0) add("ordem_fotos", "alta", "A foto de depois do abastecimento foi tirada antes da foto de antes");
+      else if (gapMin > PHOTO_GAP_MAX_MIN) add("fotos_distantes", "media", `${Math.round(gapMin / 60)} h entre a foto de antes e a de depois do abastecimento`);
+    }
+    if (log.panelHash && log.panelHash === log.panelAfterHash) add("fotos_iguais", "alta", "A foto do painel depois é a mesma de antes do abastecimento");
     if (log.aiReading) flags.push(...aiFlags(log, vehicle, log.aiReading));
 
     const prev = previousOfVehicle.get(log.vehicleId);
@@ -142,7 +180,7 @@ export function auditFuelLogs(logs: VehicleFuelLog[], vehicles: Map<string, Vehi
       if (seenDocs.has(doc)) add("cupom_repetido", "alta", "Este cupom já foi usado em outro abastecimento");
       seenDocs.add(doc);
     }
-    const hashes = [log.panelHash, log.receiptHash].filter((h): h is string => !!h);
+    const hashes = [log.panelHash, log.panelAfterHash, log.receiptHash].filter((h): h is string => !!h);
     if (hashes.some(h => seenPhotos.has(h))) add("foto_repetida", "alta", "Foto idêntica à de outro abastecimento");
     hashes.forEach(h => seenPhotos.add(h));
     const valueKey = `${log.vehicleId}|${log.fuelDate}|${log.liters}|${log.totalValue}`;
@@ -271,13 +309,22 @@ function toNumber(v: unknown, thousandsDot = false): number | undefined {
 const toText = (v: unknown, max = 80) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
 
 /** Transforma o JSON devolvido pela IA em uma leitura confiável (o que vier estranho é descartado). */
-export function normalizeFuelReading(raw: any, sent: { panel: boolean; receipt: boolean }): FuelAiReading {
+function panelReading(p: any): NonNullable<FuelAiReading["panel"]> {
+  const odometer = toNumber(p?.odometerKm, true);
+  // Marcador de 0 a 1; aceita também porcentagem (75 -> 0.75). Vazio é 0, que toNumber descarta: tratado à parte.
+  let level = p?.fuelLevel === 0 || p?.fuelLevel === "0" ? 0 : toNumber(p?.fuelLevel);
+  if (level != null && level > 1 && level <= 100) level /= 100;
+  return {
+    isDashboard: p?.isDashboard === true,
+    ...(odometer != null ? { odometerKm: Math.floor(odometer) } : {}),
+    ...(level != null && level >= 0 && level <= 1 ? { fuelLevel: level } : {}),
+  };
+}
+
+export function normalizeFuelReading(raw: any, sent: { panel: boolean; panelAfter?: boolean; receipt: boolean }): FuelAiReading {
   const reading: FuelAiReading = {};
-  if (sent.panel) {
-    const p = raw?.panel ?? {};
-    const odometer = toNumber(p.odometerKm, true);
-    reading.panel = { isDashboard: p.isDashboard === true, ...(odometer != null ? { odometerKm: Math.floor(odometer) } : {}) };
-  }
+  if (sent.panel) reading.panel = panelReading(raw?.panel);
+  if (sent.panelAfter) reading.panelAfter = panelReading(raw?.panelAfter);
   if (sent.receipt) {
     const r = raw?.receipt ?? {};
     const type = toText(r.fuelType)?.toLowerCase();

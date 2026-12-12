@@ -149,8 +149,9 @@ export function saveOccurrence(data: OccurrenceQueueInput, unidadeId: string | n
 async function sendFuel(id: string, data: FuelInput, unidadeId: string | null, photos: FuelPhotos): Promise<void> {
     const target = { unidadeId, vehicleId: data.vehicleId, logId: id };
     const panelPath = photos.panel ? await vehicleService.uploadFuelPhoto(photos.panel, { ...target, kind: "painel" }) : undefined;
+    const panelAfterPath = photos.panelAfter ? await vehicleService.uploadFuelPhoto(photos.panelAfter, { ...target, kind: "painel-depois" }) : undefined;
     const receiptPath = photos.receipt ? await vehicleService.uploadFuelPhoto(photos.receipt, { ...target, kind: "cupom" }) : undefined;
-    await vehicleService.createFuelLog({ ...data, id, panelPath, receiptPath }, unidadeId);
+    await vehicleService.createFuelLog({ ...data, id, panelPath, panelAfterPath, receiptPath }, unidadeId);
 }
 
 export function saveFuel(data: FuelInput, unidadeId: string | null, photos: FuelPhotos = {}): Promise<SaveVehicleResult> {

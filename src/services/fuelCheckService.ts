@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import type { FuelAiReading } from "@/lib/data";
 
-export type FuelCheckResult = { reading?: FuelAiReading; checkedAt?: string; panelHash?: string; receiptHash?: string };
+export type FuelCheckResult = { reading?: FuelAiReading; checkedAt?: string; panelHash?: string; panelAfterHash?: string; receiptHash?: string };
 
 async function call(body: Record<string, unknown>): Promise<any> {
   const { data: { session } } = await supabase.auth.getSession();

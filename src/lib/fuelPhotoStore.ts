@@ -2,7 +2,7 @@
 
 import { openDB, type IDBPDatabase } from "idb";
 
-export type FuelPhotos = { panel?: Blob; receipt?: Blob };
+export type FuelPhotos = { panel?: Blob; panelAfter?: Blob; receipt?: Blob };
 
 const DB_NAME = "smartos-fuel-photos";
 const STORE = "photos";
@@ -17,7 +17,7 @@ function getDb(): Promise<IDBPDatabase> {
 }
 
 export async function putFuelPhotos(logId: string, photos: FuelPhotos): Promise<void> {
-  if (!photos.panel && !photos.receipt) return;
+  if (!photos.panel && !photos.panelAfter && !photos.receipt) return;
   const db = await getDb();
   await db.put(STORE, photos, logId);
 }
