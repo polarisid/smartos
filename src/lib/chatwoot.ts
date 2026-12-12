@@ -123,7 +123,13 @@ export async function sendVisitTemplate(
 // ---------------------------------------------------------------------------------------------------------------
 // Mini chat: leitura da conversa do cliente na caixa da unidade (só leitura; notas internas não aparecem).
 
-export type ChatMessage = { id: number; at: string; from: "cliente" | "empresa"; author: string | null; text: string };
+/** status: entrega no WhatsApp (mensagens da empresa). visit: é o modelo de confirmação de visita enviado pelo SmartOS. options: botões do robô. */
+export type ChatMessage = {
+    id: number; at: string; from: "cliente" | "empresa"; author: string | null; text: string;
+    status?: "enviada" | "entregue" | "lida" | "falhou"; visit?: boolean; options?: string[];
+};
+
+const DELIVERY: Record<string, ChatMessage["status"]> = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou" };
 
 const ATTACHMENT_LABEL: Record<string, string> = { image: "foto", audio: "áudio", video: "vídeo", file: "arquivo", location: "localização", contact: "contato" };
 
@@ -145,6 +151,10 @@ export function toChatMessages(raw: any): ChatMessage[] {
                 from: incoming ? "cliente" as const : "empresa" as const,
                 author: incoming ? null : (m.sender?.available_name || m.sender?.name || signed || null),
                 text,
+                ...(!incoming && DELIVERY[m.status] ? { status: DELIVERY[m.status] } : {}),
+                ...(!incoming && /^Confirmação de visita/i.test(String(m.content_attributes?.campaign_name ?? "")) ? { visit: true } : {}),
+                ...(Array.isArray(m.content_attributes?.items) && m.content_attributes.items.length
+                    ? { options: m.content_attributes.items.map((i: any) => String(i?.title ?? "").trim()).filter(Boolean).slice(0, 10) } : {}),
             };
         })
         .filter(m => m.text && Number.isFinite(m.id))

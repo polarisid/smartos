@@ -56,3 +56,17 @@ test("mini chat: tira a assinatura **Nome**: do começo da mensagem do atendente
     assert.equal(m.text, "Prezado cliente");
     assert.equal(m.author, "Sistema");
 });
+
+test("mini chat: marca o modelo de confirmação, a entrega e as opções do robô", () => {
+    const out = toChatMessages([
+        { id: 1, message_type: 1, content: "Olá! Somos da...", status: "read", created_at: 1, content_attributes: { campaign_name: "Confirmação de visita OS 4177166051" } },
+        { id: 2, message_type: 1, content: "Resposta à campanha", private: true, created_at: 2 },
+        { id: 3, message_type: 0, content: "Confirmar", status: "sent", created_at: 3 },
+        { id: 4, message_type: 1, content: "Escolha:", status: "delivered", created_at: 4, content_attributes: { items: [{ title: "Loja" }, { title: "Domicílio" }] } },
+    ]);
+    assert.deepEqual(out.map(m => [m.id, m.status, m.visit, m.options]), [
+        [1, "lida", true, undefined],
+        [3, undefined, undefined, undefined],
+        [4, "entregue", undefined, ["Loja", "Domicílio"]],
+    ]);
+});

@@ -9,7 +9,7 @@ export type VisitConfirmation = {
 
 export type VisitCampaignStatus = { campaignId: string; status: string; final: boolean; summary: string };
 
-export type VisitChatMessage = { id: number; at: string; from: "cliente" | "empresa"; author: string | null; text: string };
+export type VisitChatMessage = { id: number; at: string; from: "cliente" | "empresa"; author: string | null; text: string; status?: "enviada" | "entregue" | "lida" | "falhou"; visit?: boolean; options?: string[] };
 export type VisitConversation = { conversationId: number | null; phone?: string; test?: boolean; link?: string; messages: VisitChatMessage[]; code?: string };
 
 export const chatwootService = {
