@@ -35,7 +35,7 @@ Responda somente com JSON:
 `;
 
 export async function POST(req: NextRequest) {
-  const auth = await authenticate(req, ["master", "admin", "technician", "counter_technician"]);
+  const auth = await authenticate(req, ["master", "admin", "technician", "counter_technician", "driver"]);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
   const { caller, admin } = auth;
   const isAdmin = caller.role === "admin" || caller.role === "master";

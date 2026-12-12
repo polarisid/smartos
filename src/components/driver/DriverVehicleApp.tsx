@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { AlertTriangle, Car, CheckCircle2, CloudUpload, Flag, Gauge, History, KeyRound, Loader2, TriangleAlert } from "lucide-react";
+import { AlertTriangle, Car, CheckCircle2, CloudUpload, Flag, Fuel, Gauge, History, KeyRound, Loader2, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +19,7 @@ import {
   VehicleChecklistPhotos, checklistDraftMissing, checklistDraftSummary, checklistDraftToPhotos, emptyChecklistDraft, type ChecklistDraft,
 } from "@/components/vehicles/VehicleChecklistPhotos";
 import { OdometerField, useOdometerAi } from "@/components/vehicles/OdometerField";
+import { FuelEntryForm } from "@/components/vehicles/FuelEntryForm";
 import {
   flushVehicleQueue, pendingKmLogs, pendingKmReturns, pendingOccurrences, saveChecklist, saveKmClose, saveKmOpen, saveOccurrence, subscribeVehicleQueue,
 } from "@/lib/offlineVehicleQueue";
@@ -39,7 +40,7 @@ const SEVERITY_STYLE: Record<OccurrenceSeverity, string> = {
   baixa: "bg-muted text-muted-foreground",
 };
 
-// Tudo que o motorista faz: pegar o veículo (km atual), ficar com ele registrando ocorrências e devolver (km final).
+// Tudo que o motorista faz: pegar o veículo (km atual), ficar com ele abastecendo e registrando ocorrências e devolver (km final).
 // Funciona sem internet: os lançamentos ficam no aparelho e sobem sozinhos (ver offlineVehicleQueue).
 export function DriverVehicleApp() {
   const { toast } = useToast();
@@ -204,6 +205,19 @@ export function DriverVehicleApp() {
     }
   };
 
+  // ---- Abastecer ----
+  // O formulário continua montado depois de fechado: as fotos já tiradas não podem se perder.
+  const [fuelFor, setFuelFor] = useState<string | null>(null);
+  const [fuelOpen, setFuelOpen] = useState(false);
+  const fuelRef = useRef<HTMLDivElement>(null);
+  const fuelShown = fuelOpen && !!myVehicle && fuelFor === myVehicle.id;
+  const toggleFuel = () => {
+    if (!myVehicle) return;
+    setFuelFor(myVehicle.id);
+    setFuelOpen(!fuelShown);
+    if (!fuelShown) setTimeout(() => fuelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+
   // ---- Ocorrência ----
   const [occOpen, setOccOpen] = useState(false);
   const [occCategory, setOccCategory] = useState<OccurrenceCategory>("avaria");
@@ -309,7 +323,7 @@ export function DriverVehicleApp() {
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold"><Car className="h-6 w-6" /> Olá, {appUser?.name?.split(" ")[0] || "condutor"}</h1>
         <p className="text-sm text-muted-foreground">
-          {myOpen ? "Você está com um veículo. Registre ocorrências e devolva quando terminar." : "Escolha o veículo que vai pegar e informe o km atual."}
+          {myOpen ? "Você está com um veículo. Abasteça, registre ocorrências e devolva quando terminar." : "Escolha o veículo que vai pegar e informe o km atual."}
         </p>
       </div>
 
@@ -336,6 +350,11 @@ export function DriverVehicleApp() {
                 </div>
               </div>
               {myOpen.notes && <p className="text-sm text-muted-foreground">Observação na retirada: {myOpen.notes}</p>}
+              {myVehicle && (
+                <Button variant="outline" className="h-12 text-base" onClick={toggleFuel} aria-expanded={fuelShown}>
+                  <Fuel className="mr-2 h-5 w-5" /> {fuelShown ? "Fechar abastecimento" : "Abastecer"}
+                </Button>
+              )}
               <Button variant="outline" className="h-12 text-base" onClick={openOccurrence}>
                 <TriangleAlert className="mr-2 h-5 w-5" /> Registrar ocorrência
               </Button>
@@ -344,6 +363,16 @@ export function DriverVehicleApp() {
               </Button>
             </CardContent>
           </Card>
+
+          {myVehicle && fuelFor === myVehicle.id && (
+            <div ref={fuelRef} className={fuelOpen ? "scroll-mt-20" : "hidden"}>
+              <FuelEntryForm
+                key={myVehicle.id} vehicle={myVehicle} enabled={enabled} userName={appUser?.name} routeId={myOpen.routeId}
+                // A pasta das fotos precisa ser a unidade de quem envia (activeUnidadeId só existe para o master).
+                unidadeId={appUser?.unidadeId ?? activeUnidadeId}
+              />
+            </div>
+          )}
 
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Ocorrências desta saída ({myOccurrences.length})</p>

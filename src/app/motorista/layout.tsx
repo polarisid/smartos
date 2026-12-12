@@ -13,7 +13,7 @@ import { useVehicleQueue } from "@/hooks/useVehicleQueue";
 import { flushVehicleQueue } from "@/lib/offlineVehicleQueue";
 import { warmOfflinePages } from "@/lib/offlinePages";
 
-// Área do motorista: só pega/devolve veículo e registra ocorrências. Sem menu do técnico nem do administrador.
+// Área do motorista: pega/devolve veículo, abastece e registra ocorrências. Sem menu do técnico nem do administrador.
 export default function DriverLayout({ children }: { children: React.ReactNode }) {
   const { user, appUser, loading, logout } = useAuth();
   const router = useRouter();
@@ -23,6 +23,7 @@ export default function DriverLayout({ children }: { children: React.ReactNode }
   const pending = useVehicleQueue(r => {
     queryClient.invalidateQueries({ queryKey: ["vehicles"] });
     queryClient.invalidateQueries({ queryKey: ["vehicle-km-logs"] });
+    queryClient.invalidateQueries({ queryKey: ["vehicle-fuel-logs"] });
     queryClient.invalidateQueries({ queryKey: ["vehicle-occurrences"] });
     if (r.sent > 0) toast({ title: "Registros enviados", description: `${r.sent} registro(s) que estavam guardados no aparelho foram salvos.` });
     if (r.rejected > 0) {
