@@ -19,6 +19,8 @@ import {
 import { downloadSpreadsheet } from "@/lib/spreadsheetXml";
 import { cn } from "@/lib/utils";
 import { ExternalOrderError } from "@/services/externalOrderService";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
 
 const ALL = "all";
 const PAGE = 200;
@@ -244,7 +246,7 @@ export default function ConferenciaOsPage() {
               </div>
             </CardHeader>
             <CardContent>
-              {isLoading ? <p className="text-sm text-muted-foreground">Carregando do outro sistema...</p> : visible.length === 0 ? (
+              {isLoading ? <ListSkeleton label="Carregando do outro sistema" /> : visible.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma OS com esses filtros.</p>
               ) : (
                 <>
@@ -278,7 +280,7 @@ export default function ConferenciaOsPage() {
 
           <TabsContent value="datas" className="mt-4 flex flex-col gap-6">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-              <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Atrasadas (visita vencida)</p><p className={`text-2xl font-bold ${dateLateCount > 0 ? "text-red-600" : ""}`}>{isLoading ? "…" : dateLateCount}</p></CardContent></Card>
+              <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Atrasadas (visita vencida)</p><p className={`text-2xl font-bold ${dateLateCount > 0 ? "text-red-600" : ""}`}>{isLoading ? "…" : <span className={`inline-block ${dateLateCount > 0 ? "attention-once" : ""}`}><AnimatedNumber value={dateLateCount} /></span>}</p></CardContent></Card>
               {(Object.keys(DATE_CHECK_LABEL) as DateCheckStatus[]).map(k => (
                 <Card key={k}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{DATE_CHECK_LABEL[k]}</p><p className={`text-2xl font-bold ${k === "diferente" && dateCountsF[k] > 0 ? "text-red-600" : ""}`}>{isLoading ? "…" : dateCountsF[k]}</p></CardContent></Card>
               ))}
@@ -308,7 +310,7 @@ export default function ConferenciaOsPage() {
                 </div>
               </CardHeader>
               <CardContent>
-                {isLoading ? <p className="text-sm text-muted-foreground">Carregando do outro sistema...</p> : dateVisible.length === 0 ? (
+                {isLoading ? <ListSkeleton label="Carregando do outro sistema" /> : dateVisible.length === 0 ? (
                   <p className="py-6 text-center text-sm text-muted-foreground">{stopsToCheck.length === 0 ? "Nenhuma OS em rotas ativas." : "Nenhuma parada com esses filtros."}</p>
                 ) : (
                   <>

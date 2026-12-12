@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTechnicians, useServiceOrders, useReturns, useChargebacks, useActiveRoutes, useDraftRoutes, useRoutes } from "@/hooks/queries";
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import React from "react";
+import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
 
 // Selo de variação vs. o período equivalente anterior (ex: essa semana x semana
 // passada). `goodDirection` diz se subir é bom (OS, faturamento) ou ruim
@@ -112,7 +113,7 @@ function GeneralDashboard({
 
     const netRevenueFiltered = totalRevenueFiltered - totalChargebacksFiltered;
 
-    const netBonusFiltered = netRevenueFiltered.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const formatBrl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
     // ── Comparação com o período equivalente anterior (ex: essa semana x semana
     // passada) - "all_time" não tem um "anterior" que faça sentido, então fica sem selo.
@@ -355,9 +356,9 @@ function GeneralDashboard({
                         </CardTitle>
                         <CardDescription>Retrato rápido de hoje - detalhe por rota fica no Command Center.</CardDescription>
                     </CardHeader>
-                    <CardContent className="grid grid-cols-3 gap-3">
+                    <CardContent className="stagger-in grid grid-cols-3 gap-3">
                         <div className="rounded-lg border p-3 text-center">
-                            <p className="text-2xl font-bold">{activeRoutes.length}</p>
+                            <p className="text-2xl font-bold"><AnimatedNumber value={activeRoutes.length} /></p>
                             <p className="text-xs text-muted-foreground mt-0.5">Ativas hoje</p>
                         </div>
                         <button
@@ -365,7 +366,7 @@ function GeneralDashboard({
                             onClick={() => setIsTodayDetailOpen(true)}
                             className="rounded-lg border p-3 text-center hover:bg-accent/50 hover:border-primary/40 transition-colors cursor-pointer"
                         >
-                            <p className="text-2xl font-bold">{stopsCompletedToday}<span className="text-muted-foreground/50">/{stopsPlannedToday}</span></p>
+                            <p className="text-2xl font-bold"><AnimatedNumber value={stopsCompletedToday} /><span className="text-muted-foreground/50">/{stopsPlannedToday}</span></p>
                             <p className="text-xs text-muted-foreground mt-0.5 flex items-center justify-center gap-1"><CheckCircle className="h-3 w-3" /> Atendimentos hoje</p>
                             {stopsPendingToday > 0 && (
                                 <p className="text-[11px] text-amber-600 mt-1 flex items-center justify-center gap-1">
@@ -379,7 +380,7 @@ function GeneralDashboard({
                             )}
                         </button>
                         <div className="rounded-lg border p-3 text-center" title="Média do % de conclusão de cada rota do último mês, excluindo rascunhos e canceladas (não o total de paradas somado)">
-                            <p className="text-2xl font-bold">{routeEffectivenessPct !== null ? `${routeEffectivenessPct.toFixed(0)}%` : "—"}</p>
+                            <p className="text-2xl font-bold">{routeEffectivenessPct !== null ? <AnimatedNumber value={routeEffectivenessPct} format={n => `${n.toFixed(0)}%`} /> : "—"}</p>
                             <p className="text-xs text-muted-foreground mt-0.5 flex items-center justify-center gap-1"><TrendingUp className="h-3 w-3" /> Efetividade de rotas</p>
                         </div>
                     </CardContent>
@@ -535,7 +536,7 @@ function GeneralDashboard({
 
             <div>
                 <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-3">Resumo do período selecionado</h2>
-             <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
+             <div className="stagger-in grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
                 <Card>
                 <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
                     <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Ordens de Serviço ({filterLabels[filterPeriod]})</CardTitle>
@@ -543,7 +544,7 @@ function GeneralDashboard({
                 </CardHeader>
                 <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
                     <div className="flex items-center gap-2">
-                        <div className="text-xl sm:text-2xl font-bold">{totalOsFiltered}</div>
+                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={totalOsFiltered} /></div>
                         <DeltaPill pct={osChangePct} goodDirection="up" />
                     </div>
                     <p className="hidden sm:block text-xs text-muted-foreground mt-1">Total de OS no período selecionado</p>
@@ -556,7 +557,7 @@ function GeneralDashboard({
                 </CardHeader>
                 <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                        <div className="text-xl sm:text-2xl font-bold">{netBonusFiltered}</div>
+                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={netRevenueFiltered} format={formatBrl} /></div>
                         <DeltaPill pct={revenueChangePct} goodDirection="up" />
                     </div>
                     <p className="hidden sm:block text-xs text-muted-foreground mt-1">Valor líquido (com estornos) no período</p>
@@ -569,7 +570,7 @@ function GeneralDashboard({
                 </CardHeader>
                 <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
                     <div className="flex items-center gap-2">
-                        <div className="text-xl sm:text-2xl font-bold">{totalReturnsFiltered}</div>
+                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={totalReturnsFiltered} /></div>
                         <DeltaPill pct={returnsChangePct} goodDirection="down" />
                     </div>
                     <p className="hidden sm:block text-xs text-muted-foreground mt-1">Retornos no período selecionado</p>
@@ -582,7 +583,7 @@ function GeneralDashboard({
                 </CardHeader>
                 <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                        <div className="text-lg sm:text-2xl font-bold text-destructive">-{totalChargebacksFiltered.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</div>
+                        <div className="text-lg sm:text-2xl font-bold text-destructive">-<AnimatedNumber value={totalChargebacksFiltered} format={formatBrl} /></div>
                         <DeltaPill pct={chargebacksChangePct} goodDirection="down" />
                     </div>
                     <p className="hidden sm:block text-xs text-muted-foreground mt-1">Estornos (chargebacks) no período</p>

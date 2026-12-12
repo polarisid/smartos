@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { CalendarDays, ChevronDown, ChevronUp, Loader2, MapPin, Truck, User } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronUp, MapPin, Truck, User } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,6 +12,7 @@ import { useActiveRoutes } from "@/hooks/queries";
 import { splitMyRoutes } from "@/lib/driverRoutes";
 import { driverService } from "@/services/supabase/driverService";
 import type { Route } from "@/lib/data";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 const dayLabel = (r: Route) => {
   const d = r.plannedDate ?? r.departureDate;
@@ -74,7 +75,7 @@ export function DriverRoutes() {
   const { mine, others, byLink } = useMemo(() => splitMyRoutes(routes, appUser?.name, linkedIds), [routes, appUser?.name, linkedIds]);
 
   if (isLoading && routes.length === 0) {
-    return <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /> Carregando...</div>;
+    return <ListSkeleton rows={3} label="Carregando rotas" />;
   }
 
   return (

@@ -75,6 +75,8 @@ import dynamic from "next/dynamic";
 import { Clock, Map as MapIcon, List, History, HelpCircle, AlarmClock } from "lucide-react";
 import { GripVertical } from "lucide-react";
 import { deliveryOutcome, osSinceMs } from "@/lib/deliveryHistory";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { LoadingSteps, ROUTE_OPTIMIZE_STEPS } from "@/components/motion/LoadingSteps";
 
 const DynamicalRouteMap = dynamic(() => import('@/components/RouteMap'), { ssr: false });
 
@@ -1488,6 +1490,7 @@ function RouteForm({
                 </div>
 
                 <div className="space-y-2 pt-6 border-t">
+                    {isOptimizing && <LoadingSteps steps={ROUTE_OPTIMIZE_STEPS.slice(0, 3)} />}
                     <div className="flex items-center justify-between flex-wrap gap-2">
                         <Label className="text-base">Pré-visualização da Rota</Label>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -2425,9 +2428,7 @@ function RouteForm({
                     <div className="space-y-2">
                         <Label>Rota de Destino</Label>
                         {isLoadingRoutes ? (
-                            <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                                <Loader2 className="h-4 w-4 animate-spin" /> Carregando rotas...
-                            </div>
+                            <ListSkeleton rows={3} label="Carregando rotas" />
                         ) : availableRoutes.length === 0 ? (
                             <p className="text-sm text-muted-foreground">Nenhuma outra rota ativa ou rascunho disponível.</p>
                         ) : (

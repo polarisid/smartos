@@ -90,6 +90,8 @@ import { useTechnicians, usePresets, useCodes, useCodeUsageCounts, useActiveRout
 import { useQueryClient } from "@tanstack/react-query";
 import { BorrowedPartsSection } from "@/components/BorrowedPartsSection";
 import { formatBorrowedPart, replacedPartTextLine, type BorrowedPart } from "@/lib/partUsage";
+import { Loader2 } from "lucide-react";
+import { SuccessMark } from "@/components/motion/SuccessMark";
 
 const ScannerDialog = dynamic(
   () => import('@/components/ScannerDialog').then(mod => mod.ScannerDialog),
@@ -1961,16 +1963,17 @@ const { toast } = useToast();
                                                         Próximo
                                                     </Button>
                                                 ) : (
-                                                    <Button type="button" onClick={form.handleSubmit(onSubmit)} disabled={form.formState.isSubmitting || osIsSaved} className="flex-1 h-12 text-base md:text-sm font-medium shadow-none transition-all disabled:opacity-50 disabled:cursor-not-allowed">
-                                                        {form.watch('isFinalized') ? (
-                                                            <div className="flex items-center justify-center gap-2">
-                                                                <CheckCircle className="h-4 w-4" /> {form.formState.isSubmitting ? 'Salvando...' : osIsSaved ? 'Salva!' : 'Salvar OS'}
-                                                            </div>
-                                                        ) : (
-                                                            <div className="flex items-center justify-center gap-2">
-                                                                <AlertTriangle className="h-4 w-4" /> {form.formState.isSubmitting ? 'Salvando...' : osIsSaved ? 'Salva!' : 'Salvar Pendência'}
-                                                            </div>
-                                                        )}
+                                                    <Button type="button" onClick={form.handleSubmit(onSubmit)} disabled={form.formState.isSubmitting || osIsSaved} className={cn("flex-1 h-12 text-base md:text-sm font-medium shadow-none disabled:opacity-50 disabled:cursor-not-allowed", osIsSaved && "bg-success text-success-foreground hover:bg-success disabled:opacity-100")}>
+                                                        {/* A chave troca a cada estado: o conteúdo novo entra animado no mesmo botão. */}
+                                                        <span key={form.formState.isSubmitting ? 'saving' : osIsSaved ? 'saved' : 'idle'} className="flex items-center justify-center gap-2 animate-in fade-in zoom-in-75 duration-200">
+                                                            {form.formState.isSubmitting
+                                                                ? <><Loader2 className="h-4 w-4 animate-spin" /> Salvando...</>
+                                                                : osIsSaved
+                                                                    ? <><CheckCircle className="h-4 w-4" /> Salva!</>
+                                                                    : form.watch('isFinalized')
+                                                                        ? <><CheckCircle className="h-4 w-4" /> Salvar OS</>
+                                                                        : <><AlertTriangle className="h-4 w-4" /> Salvar Pendência</>}
+                                                        </span>
                                                     </Button>
                                                 )}
                                             </div>
@@ -2026,7 +2029,7 @@ const { toast } = useToast();
                 <DialogContent className="sm:max-w-[500px]">
                     <DialogHeader>
                         <DialogTitle className="text-green-600 dark:text-green-400 flex items-center gap-2">
-                            <CheckCircle className="h-6 w-6" /> OS Lançada com Sucesso!
+                            <SuccessMark className="h-9 w-9" /> OS Lançada com Sucesso!
                         </DialogTitle>
                         <DialogDescription>
                             Ordem de Serviço salva no banco de dados. Copie o resumo formatado abaixo:

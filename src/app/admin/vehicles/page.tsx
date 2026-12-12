@@ -30,6 +30,7 @@ import { VehicleMaintenance } from "@/components/vehicles/VehicleMaintenance";
 import { VehicleOccurrences } from "@/components/vehicles/VehicleOccurrences";
 import { VehicleChecklists } from "@/components/vehicles/VehicleChecklists";
 import { PlannedKmCell } from "@/components/vehicles/PlannedKmCell";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 const FUEL_LABELS: Record<VehicleFuelType, string> = {
   gasolina: "Gasolina", etanol: "Etanol", flex: "Flex", diesel: "Diesel", gnv: "GNV", eletrico: "Elétrico",
@@ -497,7 +498,7 @@ export default function VehiclesPage() {
               </CardHeader>
               <CardContent>
                 {loadingLogs || loadingVehicles ? (
-                  <div className="text-center p-4">Carregando registros...</div>
+                  <ListSkeleton label="Carregando registros" />
                 ) : activeVehicles.length === 0 ? (
                   <div className="text-center p-4 text-muted-foreground">Cadastre um veículo na aba &quot;Veículos&quot; para começar a registrar km.</div>
                 ) : (
@@ -602,7 +603,7 @@ export default function VehiclesPage() {
               </CardHeader>
               <CardContent>
                 {loadingVehicles ? (
-                  <div className="text-center p-4">Carregando veículos...</div>
+                  <ListSkeleton label="Carregando veículos" />
                 ) : (
                   <Table>
                     <TableHeader>

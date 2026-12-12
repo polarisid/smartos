@@ -42,6 +42,7 @@ import { routeService, RouteConflictError } from "@/services/supabase/routeServi
 import { buildOrderHistory, deliveryOutcome, extraPartsOf, newerDeliveriesOf, osSinceMs, type NewerDelivery, type PartSituation } from "@/lib/deliveryHistory";
 import { DeliveryHistoryNotice } from "@/components/routes/DeliveryHistoryNotice";
 import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 // ─── Rota de entrega ("rota mãe") ───────────────────────────────────────────────────────────────
 // Controla o envio das peças e das OS. Daqui saem rotas filhas por dia, só com as OS ainda não
@@ -1752,7 +1753,7 @@ function DeliveryRouteDetail({ routeId, onBack }: { routeId: string; onBack: () 
         }
     };
 
-    if (isLoading) return <p className="p-6 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</p>;
+    if (isLoading) return <ListSkeleton className="p-6" />;
     if (!route) return <div className="p-6"><Button variant="outline" onClick={onBack}><ArrowLeft className="mr-2 h-4 w-4" /> Voltar</Button><p className="mt-4 text-sm">Rota não encontrada.</p></div>;
 
     const statusBadge = (r: Row) => {

@@ -41,6 +41,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useRouter } from "next/navigation";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 type FieldWithPosition = ChecklistField & { x: number; y: number };
 
@@ -439,7 +440,7 @@ export default function ChecklistsPage() {
                 </CardHeader>
                 <CardContent>
                     {isLoading ? (
-                        <p className="text-center text-muted-foreground py-10">Carregando modelos...</p>
+                        <ListSkeleton label="Carregando modelos" />
                     ) : templates.length === 0 ? (
                         <div className="text-center text-muted-foreground py-10">
                             <p>Nenhum modelo de checklist encontrado.</p>

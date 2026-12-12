@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
 import { unidadeService, UNIDADES_CHANGED_EVENT } from "@/services/supabase/unidadeService";
 import { type Unidade } from "@/lib/data";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 export default function UnidadesPage() {
     const { appUser } = useAuth();
@@ -82,7 +83,7 @@ export default function UnidadesPage() {
                         </TableHeader>
                         <TableBody>
                             {loading ? (
-                                <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground py-6">Carregando…</TableCell></TableRow>
+                                <TableRow><TableCell colSpan={3}><ListSkeleton rows={3} /></TableCell></TableRow>
                             ) : unidades.length === 0 ? (
                                 <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground py-6">Nenhuma unidade cadastrada.</TableCell></TableRow>
                             ) : unidades.map(u => (

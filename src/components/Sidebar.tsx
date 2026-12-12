@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Wrench, TrendingUp, Trophy, Map, QrCode, LogIn, Menu, Download, Shield, Camera, LogOut, ClipboardCheck, FolderOpen, LifeBuoy, Car, Package } from "lucide-react";
-import { motion } from "framer-motion";
+import { motion, MotionConfig } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -116,7 +116,8 @@ export function Sidebar() {
     }
   };
 
-  const SidebarContent = ({ withBell = false }: { withBell?: boolean }) => (
+  // Chamada como função (e não <Componente />): assim o menu não é recriado a cada troca de tela.
+  const sidebarContent = (withBell: boolean) => (
     <div className="flex flex-col h-full bg-sidebar text-sidebar-foreground border-r border-sidebar-border w-64 p-4 md:p-6">
       <div className="mb-8 flex shrink-0 items-center justify-between gap-2">
         <Logo size={32} withWordmark wordmarkClassName="text-xl text-sidebar-foreground" />
@@ -154,7 +155,7 @@ export function Sidebar() {
                     }`}
                   >
                     {isActive && (
-                      <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-full bg-sidebar-primary" />
+                      <motion.span layoutId={withBell ? "nav-indicator-desktop" : "nav-indicator-sheet"} className="absolute left-0 inset-y-0 my-auto h-5 w-1 rounded-full bg-sidebar-primary" />
                     )}
                     <route.icon className={`w-5 h-5 ${isActive ? 'text-sidebar-primary' : ''}`} />
                     {route.label}
@@ -204,9 +205,9 @@ export function Sidebar() {
   );
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <aside className="hidden md:block h-screen sticky top-0 z-40">
-        <SidebarContent withBell />
+        {sidebarContent(true)}
       </aside>
 
       <nav
@@ -248,11 +249,11 @@ export function Sidebar() {
                <Button variant="ghost" size="icon" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"><Menu className="w-6 h-6"/></Button>
             </SheetTrigger>
             <SheetContent side="left" className="p-0 border-r-0 w-64">
-               <SidebarContent />
+               {sidebarContent(false)}
             </SheetContent>
          </Sheet>
          </div>
       </div>
-    </>
+    </MotionConfig>
   );
 }

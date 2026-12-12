@@ -27,6 +27,7 @@ import { routeService } from "@/services/supabase/routeService";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
 import { technicalReportService } from "@/services/supabase/technicalReportService";
 import { downloadChecklistPdf } from "@/lib/technicalReportPdf";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 const SERVICE_TYPE_LABELS: Record<string, string> = {
   reparo_samsung: "Reparo Samsung",
@@ -327,7 +328,7 @@ export default function OrderClosingPage() {
       ) : errOrders || errRoutes ? (
         <p className="text-sm text-destructive">Não foi possível carregar as ordens de serviço.</p>
       ) : loading ? (
-        <p className="p-4 text-center text-sm text-muted-foreground">Carregando ordens...</p>
+        <ListSkeleton label="Carregando ordens" />
       ) : (
         <>
           <p className="text-sm text-muted-foreground">

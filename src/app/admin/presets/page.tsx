@@ -31,6 +31,7 @@ import { useAuth } from "@/context/AuthContext";
 import { RouteConfirmationTemplateCard } from "@/components/routes/RouteConfirmationTemplateCard";
 import { ChatwootInboxCard } from "@/components/routes/ChatwootInboxCard";
 import { DisparosKeyCard } from "@/components/routes/DisparosKeyCard";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 type CodeItem = { code: string; description: string; };
 type CodeCategory = { "TV/AV": CodeItem[]; "DA": CodeItem[]; };
@@ -310,7 +311,7 @@ export default function PresetsPage() {
                     </CardHeader>
                     <CardContent>
                         {contextLoading ? (
-                            <div className="text-center p-4">Carregando presets...</div>
+                            <ListSkeleton label="Carregando presets" />
                         ) : (
                             <Table>
                                 <TableHeader>

@@ -33,6 +33,7 @@ import dynamic from "next/dynamic";
 
 import { Map as RouteIcon, Calendar, Sun, MapPin, Car, Eye, Filter, CheckCircle2, Clock, LayoutList, Pin, PinOff, History } from "lucide-react";
 import type { Route, RouteStop, ServiceOrder } from "@/lib/data";
+import { SuccessMark } from "@/components/motion/SuccessMark";
 
 type StopFilter = "todas" | "todo" | "pending" | "completed";
 
@@ -223,6 +224,7 @@ export default function RoutesPage() {
                 </div>
             )}
 
+            <div className="stagger-in space-y-4">
             {displayedRoutes.map(route => {
                 const departure = route.departureDate ? route.departureDate : new Date();
                 const arrival = route.arrivalDate ? route.arrivalDate : new Date();
@@ -341,6 +343,12 @@ export default function RoutesPage() {
                             <div className="space-y-2">
                                 <Progress value={progress} className="h-2" />
                                 <p className="text-xs text-muted-foreground text-right">{completedStopsCount} de {totalStops} paradas concluídas</p>
+                                {totalStops > 0 && completedStopsCount === totalStops && (
+                                    <div className="flex items-center gap-3 rounded-lg border border-success/30 bg-success/10 p-3">
+                                        <SuccessMark className="h-9 w-9" />
+                                        <p className="text-sm font-semibold">Todas as paradas atendidas. Bom trabalho!</p>
+                                    </div>
+                                )}
                                 <RouteKmProgress route={route} serviceOrders={serviceOrders} />
                             </div>
 
@@ -539,6 +547,7 @@ export default function RoutesPage() {
                     </Card>
                 );
             })}
+            </div>
         </div>
     );
 }

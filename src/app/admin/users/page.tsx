@@ -27,6 +27,7 @@ import { unidadeService } from "@/services/supabase/unidadeService";
 import { supabase } from "@/lib/supabase";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 
 export default function UsersPage() {
@@ -255,7 +256,7 @@ export default function UsersPage() {
                     </CardHeader>
                     <CardContent>
                         {isLoading ? (
-                            <div className="text-center p-4">Carregando usuários...</div>
+                            <ListSkeleton label="Carregando usuários" />
                         ) : (
                             <Table>
                                 <TableHeader>

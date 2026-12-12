@@ -33,6 +33,7 @@ import { Logo } from "@/components/Logo"
 import { NewBadge } from "@/components/NewBadge"
 import { unidadeService, UNIDADES_CHANGED_EVENT } from "@/services/supabase/unidadeService"
 import { type Unidade } from "@/lib/data"
+import { motion, MotionConfig } from "framer-motion";
 
 // Atalho pra qualquer admin/master trocar a própria senha sem precisar se
 // achar na tabela de Usuários - a mesma rota já valida no servidor que
@@ -314,6 +315,7 @@ const AdminSidebar = memo(function AdminSidebar({children}: {children: React.Rea
                         </div>
                     )}
                 </SidebarHeader>
+                <MotionConfig reducedMotion="user">
                 <SidebarContent className="px-2">
                     {NAV_GROUPS.map((group) => (
                         <SidebarGroup key={group.label} className="p-0 pt-3 first:pt-0">
@@ -324,8 +326,8 @@ const AdminSidebar = memo(function AdminSidebar({children}: {children: React.Rea
                                 <SidebarMenu>
                                     {group.items.filter(i => i.href !== '/admin/unidades' || appUser?.role === 'master').map(({ href, label, Icon, tooltip, ...rest }) => (
                                         <SidebarMenuItem key={href}>
-                                            <SidebarMenuButton asChild isActive={isActive(href)} tooltip={tooltip} className="text-sidebar-foreground/60 transition-all duration-200 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground hover:translate-x-0.5 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-lg [&[data-active=true]_svg]:text-sidebar-primary">
-                                                <Link href={href}><Icon className="w-4 h-4" /> <span>{label}</span>{(rest as { newUntil?: string }).newUntil && <NewBadge until={(rest as { newUntil: string }).newUntil} />}</Link>
+                                            <SidebarMenuButton asChild isActive={isActive(href)} tooltip={tooltip} className="relative text-sidebar-foreground/60 transition-all duration-200 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground hover:translate-x-0.5 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-lg [&[data-active=true]_svg]:text-sidebar-primary">
+                                                <Link href={href}>{isActive(href) && <motion.span layoutId="admin-nav-indicator" transition={{ type: "spring", stiffness: 500, damping: 38 }} className="absolute left-0 inset-y-0 my-auto h-4 w-1 rounded-full bg-sidebar-primary" />}<Icon className="w-4 h-4" /> <span>{label}</span>{(rest as { newUntil?: string }).newUntil && <NewBadge until={(rest as { newUntil: string }).newUntil} />}</Link>
                                             </SidebarMenuButton>
                                         </SidebarMenuItem>
                                     ))}
@@ -334,6 +336,7 @@ const AdminSidebar = memo(function AdminSidebar({children}: {children: React.Rea
                         </SidebarGroup>
                     ))}
                 </SidebarContent>
+                </MotionConfig>
                 <SidebarFooter>
                     <div className="flex items-center justify-between p-3 m-2 rounded-xl bg-sidebar-accent/50 border border-sidebar-border hover:bg-sidebar-accent transition-colors">
                         <div className="flex items-center gap-3 overflow-hidden">

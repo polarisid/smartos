@@ -16,7 +16,7 @@ export function TableSkeleton({ cols, rows = 5 }: TableSkeletonProps) {
             <TableRow>
               {Array.from({ length: cols }).map((_, colIndex) => (
                 <TableHead key={colIndex}>
-                  <Skeleton className="h-4 w-[100px] bg-muted/80 animate-pulse" />
+                  <Skeleton className="h-4 w-[100px] bg-muted/80" />
                 </TableHead>
               ))}
             </TableRow>
@@ -30,7 +30,7 @@ export function TableSkeleton({ cols, rows = 5 }: TableSkeletonProps) {
                   const widthClass = widths[(colIndex + rowIndex) % widths.length];
                   return (
                     <TableCell key={colIndex}>
-                      <Skeleton className={`h-4 ${widthClass} bg-muted/50 animate-pulse`} />
+                      <Skeleton className={`h-4 ${widthClass} bg-muted/50`} />
                     </TableCell>
                   );
                 })}

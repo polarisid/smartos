@@ -43,6 +43,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { useTechnicians } from "@/hooks/queries";
 import { useAuth } from "@/context/AuthContext";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 const PAGE_SIZE = 20;
 
@@ -905,9 +906,7 @@ export default function ServiceOrdersPage() {
           </div>
 
           {reportLoading ? (
-            <div className="py-10 flex items-center justify-center text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando…
-            </div>
+            <ListSkeleton label="Carregando ordens" />
           ) : reportRows.length === 0 ? (
             <div className="py-10 text-center text-sm text-muted-foreground">
               Nenhuma limpeza ou orçamento aprovado neste mês.

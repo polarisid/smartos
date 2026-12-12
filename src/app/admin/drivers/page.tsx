@@ -25,6 +25,7 @@ import { userService } from "@/services/supabase/userService";
 import { useToast } from "@/hooks/use-toast";
 import { driverService } from "@/services/supabase/driverService";
 import { useAuth } from "@/context/AuthContext";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 type FormData = Omit<Driver, 'id'>;
 
@@ -143,7 +144,7 @@ export default function DriversPage() {
           </CardHeader>
           <CardContent>
             {isLoading ? (
-              <div className="text-center p-4">Carregando condutores...</div>
+              <ListSkeleton label="Carregando condutores" />
             ) : (
               <Table>
                 <TableHeader>

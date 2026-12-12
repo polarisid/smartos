@@ -212,3 +212,91 @@ html::-webkit-scrollbar-thumb:hover {
   }
   [role="tablist"]::-webkit-scrollbar { display: none; }
 }
+
+
+/* ===== Movimento (princípios de UX e animação) =====
+   Curvas: "out" para o que entra, "spring" (passa um pouco e volta) para confirmar uma ação.
+   Tudo usa transition/animation do CSS, que pode ser interrompido por outro toque, e respeita
+   "reduzir movimento" do aparelho. */
+:root {
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@layer components {
+  /* Tela esqueleto: brilho que atravessa o bloco enquanto carrega. */
+  .skeleton-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+  .skeleton-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, hsl(var(--card) / 0.75), transparent);
+    transform: translateX(-100%);
+    animation: shimmer 1.4s infinite;
+  }
+
+  /* Entrada em sequência: os filhos aparecem um depois do outro (só na primeira montagem). */
+  .stagger-in > * {
+    animation: rise-in 360ms var(--ease-out-quint) backwards;
+  }
+  .stagger-in > *:nth-child(2) { animation-delay: 50ms; }
+  .stagger-in > *:nth-child(3) { animation-delay: 100ms; }
+  .stagger-in > *:nth-child(4) { animation-delay: 150ms; }
+  .stagger-in > *:nth-child(5) { animation-delay: 200ms; }
+  .stagger-in > *:nth-child(6) { animation-delay: 250ms; }
+  .stagger-in > *:nth-child(n + 7) { animation-delay: 300ms; }
+
+  /* Valor que mudou sozinho: um realce curto para não passar despercebido. */
+  .flash-change {
+    animation: flash-change 1s ease-out;
+    border-radius: 4px;
+  }
+  /* Comemoração: esmaga, estica e assenta. */
+  .pop-squash {
+    animation: pop-squash 620ms var(--ease-out-quint) both;
+  }
+  .burst-ring {
+    animation: burst-ring 700ms var(--ease-out-quint) 140ms both;
+  }
+  /* Chama o olho uma vez para o que foge do normal (ex.: atrasado), sem ficar piscando. */
+  .attention-once {
+    animation: attention 700ms var(--ease-spring) 250ms 2;
+  }
+}
+
+@keyframes shimmer { to { transform: translateX(100%); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes flash-change { 0% { background-color: hsl(var(--primary) / 0.28); } 100% { background-color: transparent; } }
+@keyframes pop-squash {
+  0% { opacity: 0; transform: scale(0.3); }
+  45% { opacity: 1; transform: scale(1.18, 0.86); }
+  65% { transform: scale(0.92, 1.08); }
+  82% { transform: scale(1.04, 0.97); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes burst-ring { from { opacity: 0.6; transform: scale(0.6); } to { opacity: 0; transform: scale(2.1); } }
+@keyframes attention { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+
+/* Alvos de toque maiores no celular (Lei de Fitts). */
+@media (max-width: 767px) {
+  button[class*="h-8"][class*="w-8"] {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+
+/* Quem pediu menos movimento no aparelho vê as mudanças sem animação (o ícone de "carregando" continua girando). */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

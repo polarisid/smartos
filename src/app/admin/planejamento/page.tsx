@@ -44,6 +44,7 @@ import { RouteRemindersNotice } from "@/components/routes/RouteRemindersNotice";
 import { buildOpenRouteIndex } from "@/lib/duplicateOrders";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar as CalendarComp } from "@/components/ui/calendar";
+import { LoadingSteps, ROUTE_OPTIMIZE_STEPS } from "@/components/motion/LoadingSteps";
 
 const DynamicalRouteMap = dynamic(() => import('@/components/RouteMap'), { ssr: false });
 
@@ -1560,8 +1561,8 @@ export default function PlanejamentoPage() {
         )}
 
         {/* ── Kanban Board: one column per day ── */}
-        <div className="overflow-x-auto pb-2">
-          <div className="grid grid-cols-7 gap-3 min-w-[1400px] md:min-w-[900px]">
+        <div className="overflow-x-auto pb-2 snap-x snap-mandatory md:snap-none">
+          <div className="grid grid-cols-7 gap-3 min-w-[1400px] md:min-w-[900px] [&>*]:snap-start">
             {weekDays.map((day, i) => {
               const isToday = isSameDay(day, new Date());
               const isWeekend = i >= 5;
@@ -2497,6 +2498,8 @@ export default function PlanejamentoPage() {
                 </Button>
               </div>
             </div>
+
+            {segsLoading && <LoadingSteps steps={ROUTE_OPTIMIZE_STEPS} />}
 
             {/* Optimization Summary Banner */}
             {(() => {

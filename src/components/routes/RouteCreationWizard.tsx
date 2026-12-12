@@ -42,6 +42,7 @@ import { fetchLegDistancesAndDurations } from "@/lib/routeLegs";
 import { buildRouteEmailPayload, copyRouteEmailToClipboard, formatLegTempo } from "@/lib/emailExport";
 import { SortableStopCard } from "./SortableStopCard";
 import { StopSummaryCard } from "./StopSummaryCard";
+import { LoadingSteps, ROUTE_OPTIMIZE_STEPS } from "@/components/motion/LoadingSteps";
 
 const DynamicalRouteMap = dynamic(() => import("@/components/RouteMap"), { ssr: false });
 
@@ -871,6 +872,8 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
                               : "Ordem atual da planilha. Você pode seguir assim, reordenar manualmente, inverter o sentido ou otimizar com IA — como preferir."}
                         </p>
                       </div>
+
+                      {isOptimizing && <LoadingSteps steps={ROUTE_OPTIMIZE_STEPS} />}
 
                       {!isOptimizing && hasOptimized && totalOrigKm > 0 ? (
                         <div className="flex items-center gap-4 sm:gap-8 pt-1">

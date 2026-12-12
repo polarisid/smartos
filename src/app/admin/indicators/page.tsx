@@ -30,6 +30,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { IndicatorReportTab } from "@/components/indicators/IndicatorReportTab";
 import { TechnicianPerformanceTab } from "@/components/indicators/TechnicianPerformanceTab";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 type FormData = Omit<Indicator, 'id'>;
 
@@ -280,7 +281,7 @@ export default function IndicatorsPage() {
                                 </CardHeader>
                                 <CardContent>
                                     {contextLoading ? (
-                                        <div className="text-center p-4">Carregando indicadores...</div>
+                                        <ListSkeleton label="Carregando indicadores" />
                                     ) : (
                                         <Table>
                                             <TableHeader>

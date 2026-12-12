@@ -28,6 +28,7 @@ import {
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
 import { routeService } from "@/services/supabase/routeService";
 import { stockService } from "@/services/supabase/stockService";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 
 const ALL = "all";
 const NEW_UNTIL = "2027-01-15";
@@ -331,7 +332,7 @@ export default function AdminEstoquePage() {
               </div>
             </CardHeader>
             <CardContent>
-              {loadingItems ? <p className="text-sm text-muted-foreground">Carregando...</p> : visibleItems.length === 0 ? (
+              {loadingItems ? <ListSkeleton /> : visibleItems.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">{items.length === 0 ? "Nenhum item cadastrado. Use \"Novo item\"." : "Nenhum item com esses filtros."}</p>
               ) : (
                 <Table>
@@ -545,7 +546,7 @@ export default function AdminEstoquePage() {
               </div>
             </CardHeader>
             <CardContent>
-              {loadingMovements ? <p className="text-sm text-muted-foreground">Carregando...</p> : history.length === 0 ? (
+              {loadingMovements ? <ListSkeleton /> : history.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">{movements.length === 0 ? "Nenhuma movimentação registrada." : "Nenhum lançamento com esses filtros."}</p>
               ) : (
                 <Table>
