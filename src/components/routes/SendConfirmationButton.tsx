@@ -15,6 +15,7 @@ import { CHATWOOT_TEMPLATE_NAME, buildConfirmationMessage, chatwootTemplateValue
 import { chatwootService } from "@/services/chatwootService";
 import { ExternalOrderError, externalOrderService } from "@/services/externalOrderService";
 import { cn } from "@/lib/utils";
+import { VisitChat } from "./VisitChat";
 
 /**
  * Botão de uma parada: mostra a mensagem de confirmação pronta (dá para ajustar) e abre o WhatsApp do cliente.
@@ -194,6 +195,8 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
             {lastReply.test && <p className="text-muted-foreground">Resposta de um número de teste: a parada não foi alterada.</p>}
           </div>
         )}
+
+        <VisitChat os={os} unidadeId={activeUnidadeId} enabled={!!replies.data?.length || sentDirect} />
 
         {status !== "none" && !opened && (
           <p className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">

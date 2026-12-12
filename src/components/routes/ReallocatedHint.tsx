@@ -1,13 +1,14 @@
 import { ArrowRightLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { RouteStop } from "@/lib/data";
+import { dropStaleReallocated } from "@/lib/routeStops";
 
 /**
  * Nas listas de paradas, a OS realocada para outra rota não aparece mais como linha: fica só este aviso.
  * Ao abrir, mostra o número de cada uma e para onde foi.
  */
 export function ReallocatedHint({ stops, className }: { stops?: RouteStop[] | null; className?: string }) {
-  const moved = (stops || []).filter(s => s.isReallocated);
+  const moved = dropStaleReallocated(stops).filter(s => s.isReallocated);
   if (moved.length === 0) return null;
 
   return (

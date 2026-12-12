@@ -101,3 +101,14 @@ O endereço precisa ser o do SmartOS publicado: o Chatwoot não alcança o `loca
 - Só `admin` e `master` enviam, e só para celular cadastrado na OS.
 - Endereço, conta e token são um só para o app; a caixa é por unidade. O nome do modelo também é um só.
 - "Enviada" quer dizer que o Chatwoot aceitou. Falha de entrega do WhatsApp aparece na conversa, lá.
+
+## Mini chat na janela de confirmação
+
+Depois do envio, a janela de confirmação da parada mostra a conversa do cliente no WhatsApp, só para leitura.
+O SmartOS lê a conversa direto do Chatwoot (`/api/chatwoot/conversation`) e atualiza a cada 15 s com a janela aberta.
+
+- Precisa de `CHATWOOT_URL`, `CHATWOOT_ACCOUNT_ID` e `CHATWOOT_API_TOKEN` no servidor (Vercel). O token é o de um
+  usuário do Chatwoot que esteja nas caixas das unidades (o ideal é um usuário só para o SmartOS).
+- O número e a caixa vêm do registro do envio (`visit_confirmations`), nunca da tela: só aparece a conversa de quem
+  recebeu a confirmação daquela OS, e só da caixa da unidade. Notas internas do Chatwoot não aparecem.
+- Responder continua sendo pelo Chatwoot (link "Responder no Chatwoot" no topo do mini chat).

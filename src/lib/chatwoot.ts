@@ -119,3 +119,56 @@ export async function sendVisitTemplate(
     const created = await request(config, fetchImpl, "/conversations", { source_id: sourceId, inbox_id: config.inboxId, contact_id: contactId, status: "open", message }, true);
     return { conversationId: created?.id };
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mini chat: leitura da conversa do cliente na caixa da unidade (só leitura; notas internas não aparecem).
+
+export type ChatMessage = { id: number; at: string; from: "cliente" | "empresa"; author: string | null; text: string };
+
+const ATTACHMENT_LABEL: Record<string, string> = { image: "foto", audio: "áudio", video: "vídeo", file: "arquivo", location: "localização", contact: "contato" };
+
+/** Mensagens do Chatwoot como linhas do mini chat, da mais antiga para a mais nova. Ignora notas internas e avisos do sistema. */
+export function toChatMessages(raw: any): ChatMessage[] {
+    return list(raw)
+        .filter(m => !m?.private && (m?.message_type === 0 || m?.message_type === 1 || m?.message_type === 3 || m?.message_type === "incoming" || m?.message_type === "outgoing" || m?.message_type === "template"))
+        .map(m => {
+            const incoming = m.message_type === 0 || m.message_type === "incoming";
+            const files = (Array.isArray(m.attachments) ? m.attachments : []).map((a: any) => `[${ATTACHMENT_LABEL[a?.file_type] || "anexo"}]`);
+            // A assinatura "**Nome**:" que o Chatwoot põe no começo sai: o nome já aparece embaixo do balão.
+            const body = String(m.content ?? "").trim().replace(/^\*\*([^*\n]{1,80})\*\*:\s*/, "");
+            const signed = String(m.content ?? "").trim().match(/^\*\*([^*\n]{1,80})\*\*:/)?.[1]?.trim();
+            const text = [body, ...files].filter(Boolean).join(" ");
+            const seconds = Number(m.created_at);
+            return {
+                id: Number(m.id),
+                at: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : String(m.created_at ?? ""),
+                from: incoming ? "cliente" as const : "empresa" as const,
+                author: incoming ? null : (m.sender?.available_name || m.sender?.name || signed || null),
+                text,
+            };
+        })
+        .filter(m => m.text && Number.isFinite(m.id))
+        .sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id);
+}
+
+/**
+ * Conversa do celular na caixa da unidade. Só vale uma conversa desse contato nessa caixa: um número de conversa
+ * gravado antes (`preferId`) é usado se for uma delas; senão, a mais recente. Null = ainda não há conversa.
+ */
+export async function findVisitConversation(config: ChatwootConfig, phone: string, preferId: number | null, fetchImpl: Fetch = fetch): Promise<number | null> {
+    const contacts = list(await request(config, fetchImpl, `/contacts/search?q=${encodeURIComponent(phone.slice(-8))}`)).filter(c => samePhone(c?.phone_number, phone));
+    const ids: Array<{ id: number; last: number }> = [];
+    for (const c of contacts.slice(0, 3)) {
+        for (const conv of list(await request(config, fetchImpl, `/contacts/${c.id}/conversations`))) {
+            if (Number(conv?.inbox_id) === config.inboxId) ids.push({ id: Number(conv.id), last: Number(conv.last_activity_at ?? conv.timestamp ?? conv.created_at ?? 0) });
+        }
+    }
+    if (preferId && ids.some(c => c.id === preferId)) return preferId;
+    ids.sort((a, b) => b.last - a.last || b.id - a.id);
+    return ids[0]?.id ?? null;
+}
+
+/** Últimas mensagens da conversa (o Chatwoot devolve as mais recentes). */
+export async function conversationMessages(config: ChatwootConfig, conversationId: number, fetchImpl: Fetch = fetch): Promise<ChatMessage[]> {
+    return toChatMessages(await request(config, fetchImpl, `/conversations/${conversationId}/messages`));
+}

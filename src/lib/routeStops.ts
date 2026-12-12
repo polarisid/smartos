@@ -14,6 +14,26 @@ export function withoutReallocated<R extends { stops: RouteStop[] }>(route: R): 
     return { ...route, stops: activeStops(route.stops) };
 }
 
+/**
+ * Coloca a OS na rota. Se ela já tinha saído desta rota (marcada como realocada) e está voltando, a marca de
+ * realocada some: a parada volta no lugar dela, sem ficar duplicada nem com o aviso "realocada desta rota".
+ * Se a OS não estava na rota, entra no fim.
+ */
+export function putStopBack<T extends { serviceOrder?: string; isReallocated?: boolean; reallocatedToRouteName?: string }>(stops: T[] | null | undefined, stop: T): T[] {
+    const list = stops || [];
+    const back = { ...stop, isReallocated: false, reallocatedToRouteName: undefined } as T;
+    const i = list.findIndex(s => s.isReallocated && s.serviceOrder === stop.serviceOrder);
+    if (i < 0) return [...list, back];
+    return list.flatMap((s, j) => (j === i ? [back] : s.isReallocated && s.serviceOrder === stop.serviceOrder ? [] : [s]));
+}
+
+/** Tira marcas de "realocada" de OS que já voltaram e estão ativas na mesma rota (gravadas antes desta correção). */
+export function dropStaleReallocated<T extends { serviceOrder?: string; isReallocated?: boolean }>(stops: T[] | null | undefined): T[] {
+    const list = stops || [];
+    const active = new Set(list.filter(s => !s.isReallocated).map(s => s.serviceOrder));
+    return list.filter(s => !s.isReallocated || !active.has(s.serviceOrder));
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 

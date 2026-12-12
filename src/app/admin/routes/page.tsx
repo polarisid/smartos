@@ -64,7 +64,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import React from "react";
 import { Progress } from "@/components/ui/progress";
 import { triggerWebhook } from "@/lib/webhook";
-import { reallocationTargets, stopVisitDay, wasReallocatedInto } from "@/lib/routeStops";
+import { dropStaleReallocated, putStopBack, reallocationTargets, stopVisitDay, wasReallocatedInto } from "@/lib/routeStops";
 import { SendConfirmationButton } from "@/components/routes/SendConfirmationButton";
 import { cycleMessageStatus, markMessageSent, messageStatusOf } from "@/lib/routeConfirmation";
 import { RouteCreationWizard } from "@/components/routes/RouteCreationWizard";
@@ -524,13 +524,13 @@ function RouteForm({
                 setDriverId(initialData.driverId || "none");
                 knownUpdatedAtRef.current = initialData.updatedAt || null;
                 // Mesma normalização que a tela aplica às paradas (senão pareceria "alteração minha").
-                baseStopsRef.current = (initialData.stops || []).map(s => ({ ...s, stopType: s.stopType || "padrao" }));
+                baseStopsRef.current = dropStaleReallocated(initialData.stops).map(s => ({ ...s, stopType: s.stopType || "padrao" }));
                 baseFieldsRef.current = scalarFieldsFromRoute(initialData);
                 setStartPoint(initialData.startPoint || null);
                 setEndPoint(initialData.endPoint || null);
                 setPlanningDepartureTime(initialData.departureTime || "");
                 setDailyReturn(!!initialData.dailyReturn);
-                const initialStops = initialData.stops.map(s => ({ ...s, stopType: s.stopType || 'padrao' }));
+                const initialStops = dropStaleReallocated(initialData.stops).map(s => ({ ...s, stopType: s.stopType || 'padrao' }));
                 setParsedStops(initialStops);
                 tagStopsWithZipMismatch(initialStops).then(setParsedStops).catch(console.error);
                 const initialText = reconstructRouteText(initialData.stops);
@@ -597,7 +597,7 @@ function RouteForm({
             toast({ variant: "destructive", title: "Nada para adicionar", description: "Cole os dados no mesmo formato da planilha." });
             return;
         }
-        const existingOs = new Set(parsedStops.map(s => s.serviceOrder));
+        const existingOs = new Set(parsedStops.filter(s => !s.isReallocated).map(s => s.serviceOrder));
         const additions = parsed
             .filter(p => p.serviceOrder && !existingOs.has(p.serviceOrder))
             .map(p => ({ ...p, stopType: p.stopType || 'padrao' as const }));
@@ -605,7 +605,7 @@ function RouteForm({
             toast({ title: "Nenhuma parada nova", description: "Todas as OS coladas já estão na rota." });
             return;
         }
-        const merged = [...parsedStops, ...additions];
+        const merged = additions.reduce((acc, a) => putStopBack(acc, a), parsedStops);
         const tagged = await tagStopsWithZipMismatch(merged);
         setParsedStops(tagged);
         setRouteText(reconstructRouteText(tagged)); // mantém o texto principal em sincronia
@@ -792,7 +792,7 @@ function RouteForm({
             return;
         }
 
-        if (parsedStops.some(stop => stop.serviceOrder === serviceOrder.trim())) {
+        if (parsedStops.some(stop => stop.serviceOrder === serviceOrder.trim() && !stop.isReallocated)) {
             toast({
                 variant: "destructive",
                 title: "OS Duplicada",
@@ -842,7 +842,7 @@ function RouteForm({
             newStop.collectionType = manualStopData.collectionType as 'reparo' | 'rma' | 'eco' | 'descarte';
         }
 
-        setParsedStops(currentStops => [...currentStops, newStop]);
+        setParsedStops(currentStops => putStopBack(currentStops, newStop));
         setManualStopData({
             serviceOrder: '', ascJobNumber: '', consumerName: '', city: '',
             neighborhood: '', model: '', ts: '', warrantyType: '', stopType: 'padrao',
@@ -902,7 +902,8 @@ function RouteForm({
 
             const stopToMove = stopToReallocate.stop;
 
-            if ((targetRoute.stops || []).some(s => s.serviceOrder === stopToMove.serviceOrder)) {
+            // Só bloqueia se a OS está ATIVA no destino; se ela tinha saído de lá (realocada), está voltando.
+            if ((targetRoute.stops || []).some(s => s.serviceOrder === stopToMove.serviceOrder && !s.isReallocated)) {
                 toast({ variant: "destructive", title: "OS Duplicada", description: `A OS ${stopToMove.serviceOrder} já existe na rota destino.` });
                 return;
             }
@@ -918,12 +919,7 @@ function RouteForm({
                 return stop;
             });
 
-            const stopToMoveClean = {
-                ...stopToMove,
-                isReallocated: false,
-                reallocatedToRouteName: undefined
-            };
-            const newTargetStops = [...(targetRoute.stops || []), stopToMoveClean];
+            const newTargetStops = putStopBack(targetRoute.stops, stopToMove);
 
             const updates = [
                 { id: initialData.id, data: { stops: newCurrentStops } },

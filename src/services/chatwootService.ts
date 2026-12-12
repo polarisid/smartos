@@ -9,6 +9,9 @@ export type VisitConfirmation = {
 
 export type VisitCampaignStatus = { campaignId: string; status: string; final: boolean; summary: string };
 
+export type VisitChatMessage = { id: number; at: string; from: "cliente" | "empresa"; author: string | null; text: string };
+export type VisitConversation = { conversationId: number | null; phone?: string; test?: boolean; link?: string; messages: VisitChatMessage[]; code?: string };
+
 export const chatwootService = {
   /** Dá para enviar direto por esta unidade? testPhone preenchido = modo de teste. via = API de campanhas ou Chatwoot direto. */
   async status(unidadeId?: string | null): Promise<{ configured: boolean; reason: "server" | "no_unit" | "no_inbox" | null; testPhone: string | null; testPhones?: string[]; via?: "campaign" | "chatwoot"; keySource?: "unit" | "server" | null }> {
@@ -23,6 +26,11 @@ export const chatwootService = {
   /** Situação do envio pela API de campanhas (consultar no máximo a cada 30 s). */
   async campaignStatus(campaignId: string, unidadeId?: string | null): Promise<VisitCampaignStatus> {
     return call(`/api/chatwoot/campaign?id=${encodeURIComponent(campaignId)}${unidadeId ? `&unidadeId=${encodeURIComponent(unidadeId)}` : ""}`);
+  },
+
+  /** Mini chat: a conversa no Chatwoot de quem recebeu a confirmação desta OS (só leitura). */
+  async conversation(serviceOrder: string, unidadeId?: string | null): Promise<VisitConversation> {
+    return call(`/api/chatwoot/conversation?os=${encodeURIComponent(serviceOrder)}${unidadeId ? `&unidadeId=${encodeURIComponent(unidadeId)}` : ""}`);
   },
 
   /** Envios desta OS (mais novos primeiro), com a resposta do cliente quando houver. */

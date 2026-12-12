@@ -73,3 +73,26 @@ test("data de visita alterada: só OS que já estavam na rota, ignorando realoca
     ];
     assert.deepEqual([...changedVisitDays(before, after)], [["1", "2026-12-11"]]);
 });
+
+test("OS que volta para a rota de origem deixa de aparecer como realocada", () => {
+    const { putStopBack } = loadTs("src/lib/routeStops.ts");
+    const stops = [{ serviceOrder: "1" }, { serviceOrder: "2", isReallocated: true, reallocatedToRouteName: "B" }, { serviceOrder: "3" }];
+    const out = putStopBack(stops, { serviceOrder: "2", consumerName: "X", isReallocated: false });
+    assert.deepEqual(out.map(s => s.serviceOrder), ["1", "2", "3"]);
+    assert.equal(out[1].isReallocated, false);
+    assert.equal(out[1].reallocatedToRouteName, undefined);
+    assert.equal(out[1].consumerName, "X");
+    assert.equal(activeStops(out).length, 3);
+    // OS nova entra no fim; a lista original não muda.
+    assert.deepEqual(putStopBack(stops, { serviceOrder: "4" }).map(s => s.serviceOrder), ["1", "2", "3", "4"]);
+    assert.equal(stops[1].isReallocated, true);
+    // Marca repetida da mesma OS (idas e voltas) some junto.
+    const twice = putStopBack([{ serviceOrder: "2", isReallocated: true }, { serviceOrder: "2", isReallocated: true }], { serviceOrder: "2" });
+    assert.equal(twice.length, 1);
+});
+
+test("marca de realocada antiga some quando a OS já está ativa na rota", () => {
+    const { dropStaleReallocated } = loadTs("src/lib/routeStops.ts");
+    const out = dropStaleReallocated([{ serviceOrder: "1", isReallocated: true }, { serviceOrder: "2", isReallocated: true }, { serviceOrder: "1" }]);
+    assert.deepEqual(out, [{ serviceOrder: "2", isReallocated: true }, { serviceOrder: "1" }]);
+});
