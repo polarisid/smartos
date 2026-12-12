@@ -127,6 +127,8 @@ export async function sendVisitTemplate(
 export type ChatMessage = {
     id: number; at: string; from: "cliente" | "empresa"; author: string | null; text: string;
     status?: "enviada" | "entregue" | "lida" | "falhou"; visit?: boolean; options?: string[];
+    /** Envio registrado no SmartOS que ainda não aparece no Chatwoot (a API de campanhas só grava lá quando o cliente responde). */
+    pending?: boolean;
 };
 
 const DELIVERY: Record<string, ChatMessage["status"]> = { sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou" };
@@ -181,4 +183,23 @@ export async function findVisitConversation(config: ChatwootConfig, phone: strin
 /** Últimas mensagens da conversa (o Chatwoot devolve as mais recentes). */
 export async function conversationMessages(config: ChatwootConfig, conversationId: number, fetchImpl: Fetch = fetch): Promise<ChatMessage[]> {
     return toChatMessages(await request(config, fetchImpl, `/conversations/${conversationId}/messages`));
+}
+
+/**
+ * Junta ao mini chat o envio registrado no SmartOS. A API de campanhas só grava a mensagem na conversa do Chatwoot
+ * quando o cliente responde; até lá, a confirmação aparece a partir do nosso registro (marcada como `pending`).
+ * Se a mensagem já está no Chatwoot (pela campanha ou pelo envio direto), só a marca como confirmação de visita.
+ */
+export function withVisitSend(messages: ChatMessage[], send: { os: string; date: string | null; period: string | null; sentAt: string } | null): ChatMessage[] {
+    if (!send) return messages;
+    const sentMs = Date.parse(send.sentAt);
+    const isOurs = (m: ChatMessage) => m.from === "empresa" && (m.visit || (m.text.includes(`OS ${send.os}`) && m.text.includes("Para confirmar")));
+    const out = messages.map(m => (isOurs(m) ? { ...m, visit: true } : m));
+    // A mesma confirmação já está lá (o Chatwoot grava com a hora do envio; folga de 2 min).
+    if (out.some(m => isOurs(m) && Number.isFinite(sentMs) && Date.parse(m.at) >= sentMs - 120000)) return out;
+    const pending: ChatMessage = {
+        id: 0, at: send.sentAt, from: "empresa", author: null, visit: true, pending: true,
+        text: chatwootTemplateContent([send.os, send.date || "(data)", send.period || "(período)"]),
+    };
+    return [...out, pending].sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id);
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticate, unidadeFor } from '@/lib/serverAuth';
-import { ChatwootError, chatwootConfig, conversationMessages, findVisitConversation } from '@/lib/chatwoot';
+import { ChatwootError, chatwootConfig, conversationMessages, findVisitConversation, withVisitSend } from '@/lib/chatwoot';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     if (!server) return NextResponse.json({ error: 'A leitura de conversas do Chatwoot não está configurada no servidor.', code: 'not_configured' }, { status: 503 });
 
     let query = auth.admin.from('visit_confirmations')
-      .select('phone, inbox_id, conversation_id, test, sent_at')
+      .select('phone, inbox_id, conversation_id, test, sent_at, visit_date, period')
       .eq('service_order', os);
     if (unidadeId) query = query.eq('unidade_id', unidadeId);
     const { data: rows, error } = await query.order('sent_at', { ascending: false }).limit(10);
@@ -33,8 +33,11 @@ export async function GET(req: NextRequest) {
 
     const config = { ...server, inboxId: Number(row.inbox_id) };
     const conversationId = await findVisitConversation(config, row.phone, row.conversation_id ? Number(row.conversation_id) : null);
-    if (!conversationId) return NextResponse.json({ conversationId: null, phone: row.phone, test: !!row.test, messages: [], code: 'no_conversation' });
-    const messages = await conversationMessages(config, conversationId);
+    // A confirmação mais recente desta OS (o mini chat mostra mesmo antes de ela chegar ao Chatwoot).
+    const last = (rows || [])[0];
+    const send = last ? { os, date: last.visit_date ?? null, period: last.period ?? null, sentAt: last.sent_at } : null;
+    if (!conversationId) return NextResponse.json({ conversationId: null, phone: row.phone, test: !!row.test, messages: withVisitSend([], send), code: 'no_conversation' });
+    const messages = withVisitSend(await conversationMessages(config, conversationId), send);
     return NextResponse.json({
       conversationId, phone: row.phone, test: !!row.test, messages: messages.slice(-50),
       link: `${server.url}/app/accounts/${server.accountId}/conversations/${conversationId}`,

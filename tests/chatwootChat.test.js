@@ -70,3 +70,23 @@ test("mini chat: marca o modelo de confirmação, a entrega e as opções do rob
         [4, "entregue", undefined, ["Loja", "Domicílio"]],
     ]);
 });
+
+test("mini chat: confirmação enviada pela campanha aparece mesmo antes de chegar ao Chatwoot", () => {
+    const { withVisitSend } = loadTs("src/lib/chatwoot.ts");
+    const old = [{ id: 5, at: "2026-11-30T17:28:00.000Z", from: "cliente", author: null, text: "Tudo bem" }];
+    const send = { os: "4177147012", date: "14/12/2026", period: "manhã", sentAt: "2026-12-12T15:33:34.412Z" };
+    const out = withVisitSend(old, send);
+    assert.equal(out.length, 2);
+    assert.equal(out[1].pending, true);
+    assert.equal(out[1].visit, true);
+    assert.match(out[1].text, /OS 4177147012 está confirmada para 14\/12\/2026, no período da manhã/);
+    // Depois que o cliente responde, a mensagem real chega: não duplica.
+    const real = { id: 9, at: "2026-12-12T15:33:30.000Z", from: "empresa", author: null, text: out[1].text, status: "lida" };
+    const after = withVisitSend([...old, real], send);
+    assert.equal(after.length, 2);
+    assert.equal(after[1].visit, true);
+    assert.equal(after[1].pending, undefined);
+    // Uma confirmação antiga (envio anterior) não conta como a de agora.
+    assert.equal(withVisitSend([{ ...real, at: "2026-12-01T10:00:00.000Z" }], send).length, 2);
+    assert.equal(withVisitSend(old, null), old);
+});

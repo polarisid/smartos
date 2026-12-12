@@ -33,7 +33,7 @@ export function VisitChat({ os, unidadeId, enabled }: { os: string; unidadeId: s
   useEffect(() => {
     const el = box.current;
     if (!el || !count) return;
-    const target = !placed.current && lastVisitId ? el.querySelector<HTMLElement>(`[data-msg="${lastVisitId}"]`) : null;
+    const target = !placed.current && lastVisitId != null ? el.querySelector<HTMLElement>(`[data-msg="${lastVisitId}"]`) : null;
     if (target) el.scrollTop = Math.max(0, target.offsetTop - 8);
     else el.scrollTop = el.scrollHeight;
     placed.current = true;
@@ -67,9 +67,10 @@ export function VisitChat({ os, unidadeId, enabled }: { os: string; unidadeId: s
           <div key={m.id} data-msg={m.id} className={cn("flex", m.from === "empresa" ? "justify-end" : "justify-start")}>
             <div className={cn("max-w-[85%] rounded-lg px-2.5 py-1.5 text-xs shadow-sm",
               m.from === "empresa" ? "bg-emerald-100 text-emerald-950 dark:bg-emerald-900/50 dark:text-emerald-50" : "bg-background",
-              m.visit && "ring-2 ring-sky-400 dark:ring-sky-600")}>
+              m.visit && "ring-2 ring-sky-400 dark:ring-sky-600", m.pending && "border border-dashed border-sky-400 opacity-90")}>
               {m.visit && <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">Confirmação de visita enviada</p>}
               <p className="whitespace-pre-wrap break-words">{m.text}</p>
+              {m.pending && <p className="mt-1 text-[10px] italic text-sky-800 dark:text-sky-300">Registrada no SmartOS. No Chatwoot ela só aparece quando o cliente responder; a entrega aparece logo abaixo, em &ldquo;Pelo Chatwoot&rdquo;.</p>}
               {m.options && m.options.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {m.options.map(o => <span key={o} className="rounded border border-emerald-300 bg-background/70 px-1.5 py-0.5 text-[10px] dark:border-emerald-800">{o}</span>)}
