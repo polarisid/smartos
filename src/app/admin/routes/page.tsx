@@ -80,6 +80,7 @@ import { orderNumbersOf } from "@/lib/orderScope";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
 import { useOpenedOnce } from "@/hooks/useOpenedOnce";
 import { WindowLoading } from "@/components/WindowLoading";
+import { useSearchHandoff } from "@/lib/searchHandoff";
 
 // Só baixa o código desta janela quando ela for aberta.
 const RouteCreationWizard = dynamic(() => import("@/components/routes/RouteCreationWizard").then(m => m.RouteCreationWizard), { ssr: false, loading: () => <WindowLoading /> });
@@ -2695,6 +2696,8 @@ export default function RoutesPage() {
     const splitPlannerUsed = useOpenedOnce(isSplitPlannerOpen);
     const [isRouteSearchOpen, setIsRouteSearchOpen] = useState(false);
     const [routeSearchTerm, setRouteSearchTerm] = useState("");
+    // Termo vindo da busca do topo: abre a janela "achar OS nas rotas" já preenchida.
+    useSearchHandoff("/admin/routes", term => { setRouteSearchTerm(term); setIsRouteSearchOpen(true); });
 
     // Atrasos reportados por cada selo de rota (RouteDelayBadge) - alimentam o alerta geral no topo.
     const [routeDelays, setRouteDelays] = useState<Record<string, number>>({});

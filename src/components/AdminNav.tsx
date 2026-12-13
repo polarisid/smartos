@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion, MotionConfig } from "framer-motion";
+import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
 import {
   Activity, BarChart2, Bookmark, Building2, Calculator, CalendarDays, Camera, Car, ChevronDown, ClipboardCheck, ClipboardList,
   FileCheck2, History, LayoutGrid, LifeBuoy, ListChecks, Package, PackageSearch, PhoneCall, Receipt, Route, Search, Settings,
   Tag, Target, Truck, Users, Wallet,
 } from "lucide-react";
 import { NewBadge } from "@/components/NewBadge";
-import { SidebarContent, SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { SidebarContent, SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
 type NavItem = { href: string; label: string; Icon: React.ElementType; tooltip: string; newUntil?: string; masterOnly?: boolean };
@@ -84,12 +84,26 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/** Telas do menu, para a busca geral. */
+export const allNavItems = (isMaster: boolean): NavItem[] => NAV_GROUPS.flatMap(g => g.items).filter(i => !i.masterOnly || isMaster);
+
+/** A tela (e o grupo) de um endereço, para o caminho na barra do topo. */
+export function findNavItem(pathname: string): { group: string; item: NavItem } | null {
+  for (const group of NAV_GROUPS) {
+    const item = group.items.find(i => pathname === i.href || pathname.startsWith(i.href + "/"));
+    if (item) return { group: group.label, item };
+  }
+  return null;
+}
+
 const STORE = "adminNavGroups";
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-/** Menu do painel: grupos que abrem e fecham (a escolha fica guardada no aparelho) e busca de telas. */
+/** Menu do painel: grupos que abrem e fecham, busca de telas e, recolhido, só os ícones. */
 export function AdminNav({ pathname, isMaster }: { pathname: string; isMaster: boolean }) {
   const router = useRouter();
+  const { state, isMobile } = useSidebar();
+  const rail = !isMobile && state === "collapsed";
   const [term, setTerm] = useState("");
   // Só os grupos que a pessoa abriu ou fechou; os demais seguem o padrão.
   const [choices, setChoices] = useState<Record<string, boolean>>({});
@@ -105,14 +119,14 @@ export function AdminNav({ pathname, isMaster }: { pathname: string; isMaster: b
     return next;
   });
 
-  const q = plain(term.trim());
+  const q = rail ? "" : plain(term.trim());
   const groups = NAV_GROUPS
     .map(g => ({ ...g, items: g.items.filter(i => (!i.masterOnly || isMaster) && (!q || plain(`${i.label} ${i.tooltip}`).includes(q))) }))
     .filter(g => g.items.length > 0);
 
   return (
-    <MotionConfig reducedMotion="user">
-      <SidebarContent className="px-2">
+    <SidebarContent className="px-2 group-data-[collapsible=icon]:overflow-y-auto">
+      {!rail && (
         <form
           className="relative px-1 pt-1"
           role="search"
@@ -128,35 +142,40 @@ export function AdminNav({ pathname, isMaster }: { pathname: string; isMaster: b
             className="h-8 w-full rounded-lg border border-sidebar-border bg-sidebar-accent/40 pl-8 pr-2 text-sm text-sidebar-foreground placeholder:text-sidebar-foreground/40 focus:outline-none focus:ring-2 focus:ring-sidebar-ring"
           />
         </form>
+      )}
 
-        {groups.length === 0 && <p className="px-3 py-4 text-xs text-sidebar-foreground/50">Nenhuma tela com esse nome.</p>}
+      {groups.length === 0 && <p className="px-3 py-4 text-xs text-sidebar-foreground/50">Nenhuma tela com esse nome.</p>}
 
-        {groups.map(group => {
+      <LiquidMarker deps={[pathname, q, choices, rail]}>
+        {groups.map((group, index) => {
           const hasActive = group.items.some(i => isActive(i.href));
-          // A busca e o grupo da tela atual sempre aparecem abertos.
-          const open = !!q || hasActive || (choices[group.label] ?? !group.closedByDefault);
+          // Recolhido em ícones, na busca e no grupo da tela atual, tudo aparece.
+          const open = rail || !!q || hasActive || (choices[group.label] ?? !group.closedByDefault);
           return (
             <SidebarGroup key={group.label} className="p-0">
-              <button
-                type="button"
-                onClick={() => toggle(group.label, !open)}
-                aria-expanded={open}
-                disabled={!!q || hasActive}
-                className="flex h-7 w-full items-center justify-between rounded-md px-2 text-[10px] font-mono uppercase tracking-widest text-sidebar-foreground/40 enabled:hover:bg-sidebar-accent/40 enabled:hover:text-sidebar-foreground/70"
-              >
-                {group.label}
-                {!q && !hasActive && <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !open && "-rotate-90")} />}
-              </button>
+              {rail ? (
+                index > 0 && <span aria-hidden className="mx-auto mb-1 block h-px w-5 bg-sidebar-border" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => toggle(group.label, !open)}
+                  aria-expanded={open}
+                  disabled={!!q || hasActive}
+                  className="flex h-7 w-full items-center justify-between rounded-md px-2 text-[10px] font-mono uppercase tracking-widest text-sidebar-foreground/40 enabled:hover:bg-sidebar-accent/40 enabled:hover:text-sidebar-foreground/70"
+                >
+                  {group.label}
+                  {!q && !hasActive && <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !open && "-rotate-90")} />}
+                </button>
+              )}
               {open && (
                 <SidebarGroupContent className="animate-in fade-in slide-in-from-top-1 duration-200">
                   <SidebarMenu>
                     {group.items.map(({ href, label, Icon, tooltip, newUntil }) => (
                       <SidebarMenuItem key={href}>
-                        <SidebarMenuButton asChild isActive={isActive(href)} tooltip={tooltip} title={tooltip} className="relative text-sidebar-foreground/60 transition-all duration-200 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground hover:translate-x-0.5 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-lg [&[data-active=true]_svg]:text-sidebar-primary">
-                          <Link href={href} onClick={() => setTerm("")}>
-                            {isActive(href) && <motion.span layoutId="admin-nav-indicator" transition={{ type: "spring", stiffness: 500, damping: 38 }} className="absolute left-0 inset-y-0 my-auto h-4 w-1 rounded-full bg-sidebar-primary" />}
-                            <Icon className="w-4 h-4" /> <span>{label}</span>
-                            {newUntil && <NewBadge until={newUntil} />}
+                        <SidebarMenuButton asChild isActive={isActive(href)} tooltip={label} className="relative text-sidebar-foreground/60 transition-colors duration-200 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground data-[active=true]:bg-transparent data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-lg [&[data-active=true]_svg]:text-sidebar-primary">
+                          <Link href={href} title={rail ? undefined : tooltip} onClick={() => setTerm("")}>
+                            <Icon className="w-4 h-4" /> <span className="group-data-[collapsible=icon]:sr-only">{label}</span>
+                            {newUntil && !rail && <NewBadge until={newUntil} />}
                           </Link>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
@@ -167,7 +186,62 @@ export function AdminNav({ pathname, isMaster }: { pathname: string; isMaster: b
             </SidebarGroup>
           );
         })}
-      </SidebarContent>
-    </MotionConfig>
+      </LiquidMarker>
+    </SidebarContent>
+  );
+}
+
+const FAST = { duration: 0.36, ease: [0.22, 1, 0.36, 1] as const };
+const SLOW = { duration: 0.55, ease: [0.65, 0, 0.35, 1] as const };
+
+/**
+ * Marcador da tela atual, "líquido": a borda que vai na frente corre e a de trás chega depois,
+ * então ele estica e encolhe ao trocar de item.
+ */
+function LiquidMarker({ deps, children }: { deps: unknown[]; children: React.ReactNode }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const still = useReducedMotion();
+  const top = useMotionValue(0);
+  const bottom = useMotionValue(0);
+  const height = useTransform(() => Math.max(0, bottom.get() - top.get()));
+  const placed = useRef(false);
+  const [box, setBox] = useState<{ left: number; width: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const root = wrap.current;
+    if (!root) return;
+    let target = "";
+    const measure = () => {
+      const item = root.querySelector<HTMLElement>('[data-sidebar="menu-button"][data-active="true"]');
+      if (!item) { setBox(null); placed.current = false; return; }
+      // Posição pelo layout (sem contar animações de entrada em andamento).
+      let y = 0, x = 0;
+      for (let el: HTMLElement | null = item; el && el !== root; el = el.offsetParent as HTMLElement | null) { y += el.offsetTop; x += el.offsetLeft; }
+      const end = y + item.offsetHeight;
+      setBox(prev => (prev && prev.left === x && prev.width === item.offsetWidth ? prev : { left: x, width: item.offsetWidth }));
+      const next = `${y}:${end}`;
+      if (next === target) return;
+      target = next;
+      if (!placed.current || still) { placed.current = true; top.jump(y); bottom.jump(end); return; }
+      const down = y > top.get();
+      animate(top, y, down ? SLOW : FAST);
+      animate(bottom, end, down ? FAST : SLOW);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  return (
+    <div ref={wrap} className="relative flex flex-col gap-2">
+      {box && (
+        <motion.span aria-hidden className="pointer-events-none absolute rounded-lg bg-sidebar-accent" style={{ top, height, left: box.left, width: box.width }}>
+          <span className="absolute left-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-full bg-sidebar-primary" />
+        </motion.span>
+      )}
+      {children}
+    </div>
   );
 }

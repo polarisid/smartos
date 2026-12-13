@@ -19,6 +19,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useOpenedOnce } from "@/hooks/useOpenedOnce";
 import type { RouteStop } from "@/lib/data";
 import { formatPhone, isMobile, isoToBr, localTodayIso, parsePhones, telHref, whatsappHref } from "@/lib/externalOrders";
+import { useSearchHandoff } from "@/lib/searchHandoff";
 import {
   QUEUES, QUEUE_SORT_LABEL, groupByCity, matchesQueueSearch, queueLabel, queueSheet, queueSummary, sortQueue,
   type Queue, type QueueRow, type QueueSort,
@@ -53,6 +54,7 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
 
   const [picked, setPicked] = useState<Queue | null>(null);
   const [search, setSearch] = useState("");
+  useSearchHandoff("/admin/conferencia-os", term => { setSearch(term); setLimit(PAGE); });
   const [onlyLate, setOnlyLate] = useState(false);
   const [sort, setSort] = useState<QueueSort>("atraso");
   const [byCity, setByCity] = useState(false);

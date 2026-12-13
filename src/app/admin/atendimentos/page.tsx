@@ -22,6 +22,7 @@ import { deliveryOutcome, osSinceMs } from "@/lib/deliveryHistory";
 import type { Route, RouteStop, ServiceOrder } from "@/lib/data";
 import { useRouteOrders } from "@/hooks/useRouteOrders";
 import { orderNumbersOf } from "@/lib/orderScope";
+import { useSearchHandoff } from "@/lib/searchHandoff";
 
 // ─── Atendimentos: todas as OS que estão em rotas, numa tabela só ───────────────────────────────
 // Cada OS aparece uma vez, com a rota mais relevante (ativa > rascunho > rota de entrega > finalizada), a situação real
@@ -128,6 +129,7 @@ export default function AtendimentosPage() {
 
     const initial = useMemo(() => (typeof window === "undefined" ? {} : loadPrefs()), []);
     const [search, setSearch] = useState("");
+    useSearchHandoff("/admin/atendimentos", setSearch);
     // Rotas finalizadas ficam de fora (milhares de OS antigas); dá para incluí-las.
     const [includeFinished, setIncludeFinished] = useState<boolean>(initial.includeFinished ?? false);
     // Sem as finalizadas, só as abertas: o histórico inteiro só é baixado quando a pessoa pede.

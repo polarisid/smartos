@@ -21,9 +21,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
 import { supabase } from "@/lib/supabase"
-import { LogOut, Loader2, Building2, KeyRound, Copy, Check, Shuffle } from "lucide-react"
+import { LogOut, Loader2, Building2, Search, KeyRound, Copy, Check, Shuffle } from "lucide-react"
 import { Logo } from "@/components/Logo"
 import { AdminNav } from "@/components/AdminNav"
+import { AdminTopbar, ThemeButton } from "@/components/admin/AdminTopbar"
+import { useAdminTheme } from "@/components/admin/useAdminTheme"
 import { unidadeService, UNIDADES_CHANGED_EVENT } from "@/services/supabase/unidadeService"
 import { type Unidade } from "@/lib/data"
 
@@ -142,7 +144,7 @@ function ChangeOwnPasswordButton() {
 // Dropdown só pra master "entrar" numa unidade específica e ver os dados
 // filtrados como se fosse o admin dela - sem isso, master vê tudo misturado
 // de todas as unidades ao mesmo tempo, o que não ajuda no dia a dia.
-function UnidadeSwitcher() {
+function UnidadeSwitcher({ className = "bg-sidebar-accent/40 border-sidebar-border text-sidebar-foreground" }: { className?: string }) {
     const { activeUnidadeId, setActiveUnidadeId } = useAuth();
     const [unidades, setUnidades] = React.useState<Unidade[]>([]);
 
@@ -158,7 +160,7 @@ function UnidadeSwitcher() {
             value={activeUnidadeId ?? "all"}
             onValueChange={(v) => setActiveUnidadeId(v === "all" ? null : v)}
         >
-            <SelectTrigger className="h-8 text-xs bg-sidebar-accent/40 border-sidebar-border text-sidebar-foreground">
+            <SelectTrigger className={`h-8 text-xs ${className}`}>
                 <Building2 className="h-3.5 w-3.5 mr-1.5 text-sidebar-primary shrink-0" />
                 <SelectValue placeholder="Todas as unidades" />
             </SelectTrigger>
@@ -200,15 +202,20 @@ function AppLoadingScreen({ message }: { message: string }) {
 }
 
 // Cabeçalho do celular: menu, logo e, para o master, a troca de unidade sem precisar abrir o menu.
-function MobileHeader() {
+function MobileHeader({ dark, onToggleTheme, onSearch }: { dark: boolean; onToggleTheme: () => void; onSearch: () => void }) {
     const { appUser } = useAuth();
+    const button = "h-10 w-10 shrink-0 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground";
     return (
         <header className="px-3 py-2.5 border-b border-sidebar-border flex items-center gap-3 bg-sidebar md:hidden sticky top-0 z-50 shadow-sm">
             <SidebarTrigger className="h-10 w-10 shrink-0 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground" />
             <Logo size={26} withWordmark wordmarkClassName="text-lg text-sidebar-foreground" />
             {appUser?.role === 'master' && (
-                <div className="ml-auto w-36 min-w-0"><UnidadeSwitcher /></div>
+                <div className="ml-auto w-32 min-w-0"><UnidadeSwitcher /></div>
             )}
+            <div className={`flex shrink-0 ${appUser?.role === 'master' ? '' : 'ml-auto'}`}>
+                <Button variant="ghost" size="icon" className={button} onClick={onSearch} aria-label="Buscar"><Search /></Button>
+                <ThemeButton dark={dark} onToggle={onToggleTheme} className={button} />
+            </div>
         </header>
     );
 }
@@ -224,6 +231,15 @@ function CloseMobileMenuOnNavigate() {
 const AdminSidebar = memo(function AdminSidebar({children}: {children: React.ReactNode}) {
     const pathname = usePathname()
     const { user, logout, appUser } = useAuth();
+    const { dark, toggle: toggleTheme } = useAdminTheme();
+    const [searchOpen, setSearchOpen] = React.useState(false);
+    const isMaster = appUser?.role === 'master';
+    // Menu recolhido em ícones: a escolha fica guardada no aparelho.
+    const [menuOpen, setMenuOpen] = React.useState(() => typeof window === 'undefined' || localStorage.getItem('adminMenu') !== 'icons');
+    const changeMenu = React.useCallback((open: boolean) => {
+        setMenuOpen(open);
+        localStorage.setItem('adminMenu', open ? 'full' : 'icons');
+    }, []);
 
     const handleLogout = async () => {
         try {
@@ -234,34 +250,35 @@ const AdminSidebar = memo(function AdminSidebar({children}: {children: React.Rea
     };
 
     return (
-        <SidebarProvider>
+        <SidebarProvider open={menuOpen} onOpenChange={changeMenu}>
             <CloseMobileMenuOnNavigate />
-            <Sidebar className="border-r border-sidebar-border bg-sidebar overflow-x-hidden">
+            <Sidebar collapsible="icon" className="border-r border-sidebar-border bg-sidebar overflow-x-hidden">
                 <SidebarHeader>
-                    <div className="flex items-center gap-3 p-2">
+                    <div className="flex items-center gap-3 p-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0">
                         <Logo size={30} />
-                        <div className="leading-tight">
+                        <div className="leading-tight group-data-[collapsible=icon]:hidden">
                             <p className="font-headline font-semibold text-sidebar-foreground">smart<span className="text-[#17E9B0]">OS</span></p>
                             <p className="text-[10px] font-mono uppercase tracking-widest text-sidebar-foreground/50">Painel Admin</p>
                         </div>
                     </div>
-                    {appUser?.role === 'master' && (
-                        <div className="px-2 pb-1">
+                    {/* No computador a troca de unidade fica na barra do topo; aqui só no menu do celular. */}
+                    {isMaster && (
+                        <div className="px-2 pb-1 md:hidden">
                             <UnidadeSwitcher />
                         </div>
                     )}
                 </SidebarHeader>
-                <AdminNav pathname={pathname} isMaster={appUser?.role === 'master'} />
+                <AdminNav pathname={pathname} isMaster={isMaster} />
                 <SidebarFooter>
-                    <div className="flex items-center justify-between p-3 m-2 rounded-xl bg-sidebar-accent/50 border border-sidebar-border hover:bg-sidebar-accent transition-colors">
+                    <div className="flex items-center justify-between p-3 m-2 rounded-xl bg-sidebar-accent/50 border border-sidebar-border hover:bg-sidebar-accent transition-colors group-data-[collapsible=icon]:m-0 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-2 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent">
                         <div className="flex items-center gap-3 overflow-hidden">
                             <Avatar className="h-9 w-9 border-2 border-sidebar-primary/30">
                                 <AvatarImage src="https://placehold.co/40x40.png" alt="Admin" data-ai-hint="user avatar" />
                                 <AvatarFallback className="bg-sidebar-primary/15 text-sidebar-primary font-bold">{appUser?.name?.charAt(0).toUpperCase()}</AvatarFallback>
                             </Avatar>
-                            <span className="font-medium text-sm truncate text-sidebar-foreground">{appUser?.name || user?.email}</span>
+                            <span className="font-medium text-sm truncate text-sidebar-foreground group-data-[collapsible=icon]:hidden">{appUser?.name || user?.email}</span>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0 group-data-[collapsible=icon]:flex-col">
                             <ChangeOwnPasswordButton />
                             <Button variant="ghost" size="icon" className="h-8 w-8 text-sidebar-foreground/50 hover:text-destructive hover:bg-destructive/10 transition-colors" onClick={handleLogout}>
                                <LogOut className="w-4 h-4" />
@@ -272,8 +289,13 @@ const AdminSidebar = memo(function AdminSidebar({children}: {children: React.Rea
             </Sidebar>
 
             <div className="flex-1 flex flex-col min-h-screen min-w-0">
-                <MobileHeader />
-                <SidebarInset className="bg-transparent">{children}</SidebarInset>
+                <MobileHeader dark={dark} onToggleTheme={toggleTheme} onSearch={() => setSearchOpen(true)} />
+                <AdminTopbar
+                    pathname={pathname} isMaster={isMaster} dark={dark} onToggleTheme={toggleTheme}
+                    searchOpen={searchOpen} onSearchOpenChange={setSearchOpen}
+                    unidade={isMaster ? <UnidadeSwitcher className="h-9 bg-card/60" /> : undefined}
+                />
+                <SidebarInset className="min-h-0 bg-transparent">{children}</SidebarInset>
             </div>
         </SidebarProvider>
     )

@@ -379,7 +379,7 @@ export default function EditChecklistPage({ params }: { params: { id: string } }
 
     return (
         <>
-            <div className="flex min-h-screen md:h-screen flex-col bg-muted/40 md:overflow-hidden">
+            <div className="flex min-h-screen md:h-[calc(100vh-3.5rem)] flex-col bg-muted/40 md:overflow-hidden">
                 <header className="bg-card border-b p-3 md:p-4 flex flex-wrap gap-2 justify-between items-center z-40 shrink-0">
                     <div className="flex flex-wrap items-center gap-2 md:gap-4">
                         <Button variant="outline" size="sm" onClick={() => router.push('/admin/checklists')}>

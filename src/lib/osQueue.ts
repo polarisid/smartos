@@ -138,7 +138,12 @@ export function groupByCity(rows: QueueRow[]): { city: string; rows: QueueRow[] 
     return Array.from(map.values()).sort((a, b) => b.rows.length - a.rows.length || a.city.localeCompare(b.city, "pt-BR"));
 }
 
-export function matchesQueueSearch(row: QueueRow, term: string): boolean {
+/** Mesma busca da fila, sobre as OS como vêm do GSPN (usada pela busca do topo). */
+export function queueSearchRows<T extends OpenOrder>(orders: T[], term: string): T[] {
+    return orders.filter(o => matchesQueueSearch(o, term));
+}
+
+export function matchesQueueSearch(row: OpenOrder & { route?: { name: string } | null }, term: string): boolean {
     const q = term.trim().toLowerCase();
     if (!q) return true;
     if ([row.os, row.customer, row.city, row.neighborhood, row.model, row.route?.name].some(v => (v || "").toLowerCase().includes(q))) return true;

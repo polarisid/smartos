@@ -16,7 +16,7 @@ import { startOfWeek, startOfMonth, isAfter, startOfYear, isToday, eachWeekOfInt
 import { ptBR } from 'date-fns/locale';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTechnicians, useOrderSummaries, useReturns, useChargebacks, useActiveRoutes, useDraftRoutes, useRoutes } from "@/hooks/queries";
-import { ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
+import { ResponsiveContainer, AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import React from "react";
 import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
 import { useRouteOrders } from "@/hooks/useRouteOrders";
@@ -55,6 +55,40 @@ function StatIconBadge({ icon: Icon, colorClass }: { icon: React.ElementType; co
     );
 }
 
+
+// Tendência das últimas semanas em barrinhas, com a semana atual em destaque.
+function MiniBars({ values, color }: { values: number[]; color: string }) {
+    const max = Math.max(1, ...values);
+    return (
+        <div className="mt-3 flex h-8 items-end gap-1" aria-hidden>
+            {values.map((value, i) => (
+                <span
+                    key={i}
+                    className={`grow-y flex-1 rounded-[3px] ${color} ${i === values.length - 1 ? "" : "opacity-35"}`}
+                    style={{ height: `${Math.max(8, (Math.max(0, value) / max) * 100)}%`, animationDelay: `${i * 45}ms` }}
+                />
+            ))}
+        </div>
+    );
+}
+
+// Linha de uma distribuição: quantidade e a fatia dela no total, numa barra.
+function ShareRow({ icon: Icon, label, count, total }: { icon: React.ElementType; label: string; count: number; total: number }) {
+    const share = total > 0 ? (count / total) * 100 : 0;
+    return (
+        <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="flex items-center gap-2 text-muted-foreground"><Icon className="h-4 w-4" /> {label}</span>
+                <span className="font-bold">{count}<span className="ml-1.5 text-xs font-normal text-muted-foreground">{share.toFixed(0)}%</span></span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className="grow-x h-full rounded-full bg-gradient-to-r from-primary to-success" style={{ width: `${share}%` }} />
+            </div>
+        </div>
+    );
+}
+
+const CHART_TOOLTIP = { fontSize: 12, borderRadius: 10, background: "hsl(var(--popover))", border: "1px solid hsl(var(--border))", color: "hsl(var(--popover-foreground))" };
 
 function GeneralDashboard({
     technicians,
@@ -341,7 +375,7 @@ function GeneralDashboard({
     };
 
     return (
-        <div className="flex flex-col gap-6">
+        <div className="stagger-in flex flex-col gap-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <h1 className="text-2xl font-bold">Dashboard{isUpdating && <span className="ml-3 text-sm font-normal text-muted-foreground">Atualizando…</span>}</h1>
                 <Tabs defaultValue="this_month" onValueChange={(value) => setFilterPeriod(value as any)} className="w-full sm:w-auto">
@@ -353,6 +387,126 @@ function GeneralDashboard({
                         <TabsTrigger value="all_time">Total</TabsTrigger>
                     </TabsList>
                 </Tabs>
+            </div>
+
+            <div>
+                <h2 className="sr-only">Resumo do período selecionado</h2>
+             <div className={`stagger-in grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4 transition-opacity ${isUpdating ? "opacity-50" : ""}`}>
+                <Card>
+                <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Ordens de Serviço ({filterLabels[filterPeriod]})</CardTitle>
+                    <StatIconBadge icon={Wrench} colorClass="bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400" />
+                </CardHeader>
+                <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
+                    <div className="flex items-center gap-2">
+                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={totalOsFiltered} /></div>
+                        <DeltaPill pct={osChangePct} goodDirection="up" />
+                    </div>
+                    <p className="hidden sm:block text-xs text-muted-foreground mt-1">Total de OS no período selecionado</p>
+                    <MiniBars values={weeklyTrend.map(w => w.osCount)} color="bg-primary" />
+                </CardContent>
+                </Card>
+                <Card>
+                <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Faturamento Líquido ({filterLabels[filterPeriod]})</CardTitle>
+                    <StatIconBadge icon={DollarSign} colorClass="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400" />
+                </CardHeader>
+                <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={netRevenueFiltered} format={formatBrl} /></div>
+                        <DeltaPill pct={revenueChangePct} goodDirection="up" />
+                    </div>
+                    <p className="hidden sm:block text-xs text-muted-foreground mt-1">Valor líquido (com estornos) no período</p>
+                    <MiniBars values={weeklyTrend.map(w => w.revenue)} color="bg-success" />
+                </CardContent>
+                </Card>
+                <Card>
+                <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Total de Retornos ({filterLabels[filterPeriod]})</CardTitle>
+                    <StatIconBadge icon={History} colorClass="bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-400" />
+                </CardHeader>
+                <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
+                    <div className="flex items-center gap-2">
+                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={totalReturnsFiltered} /></div>
+                        <DeltaPill pct={returnsChangePct} goodDirection="down" />
+                    </div>
+                    <p className="hidden sm:block text-xs text-muted-foreground mt-1">Retornos no período selecionado</p>
+                </CardContent>
+                </Card>
+                <Card>
+                <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
+                    <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Total de Estornos ({filterLabels[filterPeriod]})</CardTitle>
+                    <StatIconBadge icon={FileMinus} colorClass="bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400" />
+                </CardHeader>
+                <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <div className="text-lg sm:text-2xl font-bold text-destructive">-<AnimatedNumber value={totalChargebacksFiltered} format={formatBrl} /></div>
+                        <DeltaPill pct={chargebacksChangePct} goodDirection="down" />
+                    </div>
+                    <p className="hidden sm:block text-xs text-muted-foreground mt-1">Estornos (chargebacks) no período</p>
+                </CardContent>
+                </Card>
+            </div>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-2">
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-base">
+                            <TrendingUp className="h-4 w-4 text-blue-500" /> OS por semana
+                        </CardTitle>
+                        <CardDescription>Últimas 8 semanas.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="h-[180px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={weeklyTrend} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+                                <defs>
+                                    <linearGradient id="osBar" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stopColor="hsl(var(--primary))" />
+                                        <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
+                                    </linearGradient>
+                                </defs>
+                                <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" vertical={false} />
+                                <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
+                                <Tooltip
+                                    contentStyle={CHART_TOOLTIP}
+                                    cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }}
+                                    formatter={(value: number) => [value, "OS"]}
+                                />
+                                <Bar dataKey="osCount" fill="url(#osBar)" radius={[6, 6, 0, 0]} />
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </CardContent>
+                </Card>
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2 text-base">
+                            <DollarSign className="h-4 w-4 text-emerald-500" /> Faturamento líquido por semana
+                        </CardTitle>
+                        <CardDescription>Últimas 8 semanas.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="h-[180px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <AreaChart data={weeklyTrend} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+                                <defs>
+                                    <linearGradient id="revenueArea" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="0%" stopColor="hsl(var(--success))" stopOpacity={0.45} />
+                                        <stop offset="100%" stopColor="hsl(var(--success))" stopOpacity={0} />
+                                    </linearGradient>
+                                </defs>
+                                <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" vertical={false} />
+                                <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                                <Tooltip
+                                    contentStyle={CHART_TOOLTIP}
+                                    formatter={(value: number) => [value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), "Líquido"]}
+                                />
+                                <Area type="monotone" dataKey="revenue" stroke="hsl(var(--success))" strokeWidth={2} fill="url(#revenueArea)" dot={{ r: 3 }} />
+                            </AreaChart>
+                        </ResponsiveContainer>
+                    </CardContent>
+                </Card>
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
@@ -494,111 +648,6 @@ function GeneralDashboard({
                 </DialogContent>
             </Dialog>
 
-            <div className="grid gap-6 lg:grid-cols-2">
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-base">
-                            <TrendingUp className="h-4 w-4 text-blue-500" /> OS por semana
-                        </CardTitle>
-                        <CardDescription>Últimas 8 semanas.</CardDescription>
-                    </CardHeader>
-                    <CardContent className="h-[180px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={weeklyTrend} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" vertical={false} />
-                                <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
-                                <Tooltip
-                                    contentStyle={{ fontSize: 12, borderRadius: 8 }}
-                                    formatter={(value: number) => [value, "OS"]}
-                                />
-                                <Bar dataKey="osCount" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-base">
-                            <DollarSign className="h-4 w-4 text-emerald-500" /> Faturamento líquido por semana
-                        </CardTitle>
-                        <CardDescription>Últimas 8 semanas.</CardDescription>
-                    </CardHeader>
-                    <CardContent className="h-[180px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={weeklyTrend} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" vertical={false} />
-                                <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                                <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
-                                <Tooltip
-                                    contentStyle={{ fontSize: 12, borderRadius: 8 }}
-                                    formatter={(value: number) => [value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), "Líquido"]}
-                                />
-                                <Line type="monotone" dataKey="revenue" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
-                            </LineChart>
-                        </ResponsiveContainer>
-                    </CardContent>
-                </Card>
-            </div>
-
-            <div>
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-3">Resumo do período selecionado</h2>
-             <div className={`stagger-in grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4 transition-opacity ${isUpdating ? "opacity-50" : ""}`}>
-                <Card>
-                <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
-                    <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Ordens de Serviço ({filterLabels[filterPeriod]})</CardTitle>
-                    <StatIconBadge icon={Wrench} colorClass="bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400" />
-                </CardHeader>
-                <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
-                    <div className="flex items-center gap-2">
-                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={totalOsFiltered} /></div>
-                        <DeltaPill pct={osChangePct} goodDirection="up" />
-                    </div>
-                    <p className="hidden sm:block text-xs text-muted-foreground mt-1">Total de OS no período selecionado</p>
-                </CardContent>
-                </Card>
-                <Card>
-                <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
-                    <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Faturamento Líquido ({filterLabels[filterPeriod]})</CardTitle>
-                    <StatIconBadge icon={DollarSign} colorClass="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400" />
-                </CardHeader>
-                <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={netRevenueFiltered} format={formatBrl} /></div>
-                        <DeltaPill pct={revenueChangePct} goodDirection="up" />
-                    </div>
-                    <p className="hidden sm:block text-xs text-muted-foreground mt-1">Valor líquido (com estornos) no período</p>
-                </CardContent>
-                </Card>
-                <Card>
-                <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
-                    <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Total de Retornos ({filterLabels[filterPeriod]})</CardTitle>
-                    <StatIconBadge icon={History} colorClass="bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-400" />
-                </CardHeader>
-                <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
-                    <div className="flex items-center gap-2">
-                        <div className="text-xl sm:text-2xl font-bold"><AnimatedNumber value={totalReturnsFiltered} /></div>
-                        <DeltaPill pct={returnsChangePct} goodDirection="down" />
-                    </div>
-                    <p className="hidden sm:block text-xs text-muted-foreground mt-1">Retornos no período selecionado</p>
-                </CardContent>
-                </Card>
-                <Card>
-                <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
-                    <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Total de Estornos ({filterLabels[filterPeriod]})</CardTitle>
-                    <StatIconBadge icon={FileMinus} colorClass="bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400" />
-                </CardHeader>
-                <CardContent className="p-3 pt-0 sm:p-6 sm:pt-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                        <div className="text-lg sm:text-2xl font-bold text-destructive">-<AnimatedNumber value={totalChargebacksFiltered} format={formatBrl} /></div>
-                        <DeltaPill pct={chargebacksChangePct} goodDirection="down" />
-                    </div>
-                    <p className="hidden sm:block text-xs text-muted-foreground mt-1">Estornos (chargebacks) no período</p>
-                </CardContent>
-                </Card>
-            </div>
-            </div>
-
             <Card>
                 <CardHeader>
                     <CardTitle>Desempenho por Técnico</CardTitle>
@@ -667,20 +716,8 @@ function GeneralDashboard({
                             <CardDescription>Distribuição das ordens de serviço no período.</CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-4">
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2 text-muted-foreground">
-                                    <Tv className="h-4 w-4" />
-                                    <span>TV/AV</span>
-                                </div>
-                                <span className="font-bold">{osByEquipmentType['TV/AV'] || 0}</span>
-                            </div>
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2 text-muted-foreground">
-                                    <WashingMachine className="h-4 w-4" />
-                                    <span>Linha Branca (DA)</span>
-                                </div>
-                                <span className="font-bold">{osByEquipmentType['DA'] || 0}</span>
-                            </div>
+                            <ShareRow icon={Tv} label="TV/AV" count={osByEquipmentType['TV/AV'] || 0} total={totalOsFiltered} />
+                            <ShareRow icon={WashingMachine} label="Linha Branca (DA)" count={osByEquipmentType['DA'] || 0} total={totalOsFiltered} />
                         </CardContent>
                     </Card>
                     <Card>
@@ -692,19 +729,9 @@ function GeneralDashboard({
                             <CardDescription>Distribuição das ordens de serviço no período.</CardDescription>
                         </CardHeader>
                         <CardContent className="grid gap-4">
-                            {Object.entries(serviceTypeConfig).map(([type, config]) => {
-                                const Icon = config.icon;
-                                const count = osByServiceType[type as keyof typeof osByServiceType] || 0;
-                                return (
-                                    <div key={type} className="flex items-center justify-between">
-                                        <div className="flex items-center gap-2 text-muted-foreground">
-                                            <Icon className="h-4 w-4" />
-                                            <span>{config.label}</span>
-                                        </div>
-                                        <span className="font-bold">{count}</span>
-                                    </div>
-                                )
-                            })}
+                            {Object.entries(serviceTypeConfig).map(([type, config]) => (
+                                <ShareRow key={type} icon={config.icon} label={config.label} count={osByServiceType[type as keyof typeof osByServiceType] || 0} total={totalOsFiltered} />
+                            ))}
                         </CardContent>
                     </Card>
                 </div>
@@ -819,7 +846,7 @@ export default function DashboardPage() {
   return (
     <div className="p-4 sm:p-6">
         <Tabs defaultValue="general">
-            <TabsList className="mb-6 grid w-full grid-cols-2">
+            <TabsList className="mb-6 grid w-full grid-cols-2 sm:inline-grid sm:w-auto">
                 <TabsTrigger value="general">Geral</TabsTrigger>
                 <TabsTrigger value="returns">Ranking de Retornos</TabsTrigger>
             </TabsList>

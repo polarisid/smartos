@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { useTechnicians } from "@/hooks/queries";
 import { useAuth } from "@/context/AuthContext";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { peekSearch, useSearchHandoff } from "@/lib/searchHandoff";
 
 const PAGE_SIZE = 20;
 
@@ -137,8 +138,8 @@ export default function ServiceOrdersPage() {
   }, [serviceOrders, surveyFilter]);
 
   // Search state
-  const [searchTerm, setSearchTerm] = useState("");
-  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState(() => peekSearch("/admin/service-orders") ?? "");
+  const [searchInput, setSearchInput] = useState(searchTerm);
 
   // Dialog state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -283,7 +284,9 @@ export default function ServiceOrdersPage() {
   }, [toast, loadReportedFlags, activeUnidadeId]);
 
   useEffect(() => {
-    loadInitialOrders(techMap);
+    // Com uma busca em andamento, recarregar (ex.: nomes dos técnicos chegaram) repete a busca.
+    if (searchTerm) runSearch(searchTerm);
+    else loadInitialOrders(techMap);
   }, [techMap, activeUnidadeId]);
 
   // --- LOAD MORE (pagination) ---
@@ -308,8 +311,8 @@ export default function ServiceOrdersPage() {
   };
 
   // --- BUSCA DIRETA NO BANCO ---
-  const handleSearch = async () => {
-    const term = searchInput.trim();
+  const runSearch = async (value: string) => {
+    const term = value.trim();
     if (!term) {
       setSearchTerm("");
       loadInitialOrders(techMap);
@@ -331,8 +334,15 @@ export default function ServiceOrdersPage() {
       toast({ variant: "destructive", title: "Erro na busca", description: dbErrorText(e) });
     } finally {
       setIsSearching(false);
+      // A tela pode ter aberto direto numa busca, sem a carga inicial.
+      setIsLoading(false);
     }
   };
+
+  const handleSearch = () => runSearch(searchInput);
+
+  // Termo vindo da busca do topo.
+  useSearchHandoff("/admin/service-orders", term => { setSearchInput(term); runSearch(term); });
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") handleSearch();
