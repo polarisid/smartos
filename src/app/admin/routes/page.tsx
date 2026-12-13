@@ -26,7 +26,7 @@ import { useRoutePresence } from "@/hooks/useRoutePresence";
 import { mergeStops, mergeRouteFields, sameValue } from "@/lib/routeMerge";
 import { driverService } from "@/services/supabase/driverService";
 import { useToast } from "@/hooks/use-toast";
-import { useTechnicians, useServiceOrders, useActiveRoutes, useDraftRoutes } from "@/hooks/queries";
+import { useTechnicians, useActiveRoutes, useDraftRoutes } from "@/hooks/queries";
 import { buildOpenRouteIndex } from "@/lib/duplicateOrders";
 import { useAuth } from "@/context/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -68,8 +68,6 @@ import { dropStaleReallocated, putStopBack, reallocationTargets, stopVisitDay, w
 import { SendConfirmationButton } from "@/components/routes/SendConfirmationButton";
 import { BulkConfirmationButton } from "@/components/routes/BulkConfirmationButton";
 import { cycleMessageStatus, markMessageSent, messageStatusOf } from "@/lib/routeConfirmation";
-import { RouteCreationWizard } from "@/components/routes/RouteCreationWizard";
-import { RouteSplitPlannerWizard } from "@/components/routes/RouteSplitPlannerWizard";
 import { Wand2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { Clock, Map as MapIcon, List, History, HelpCircle, AlarmClock } from "lucide-react";
@@ -77,7 +75,16 @@ import { GripVertical } from "lucide-react";
 import { deliveryOutcome, osSinceMs } from "@/lib/deliveryHistory";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { LoadingSteps, ROUTE_OPTIMIZE_STEPS } from "@/components/motion/LoadingSteps";
+import { useRouteOrders } from "@/hooks/useRouteOrders";
+import { orderNumbersOf } from "@/lib/orderScope";
+import { serviceOrderService } from "@/services/supabase/serviceOrderService";
+import { useOpenedOnce } from "@/hooks/useOpenedOnce";
+import { WindowLoading } from "@/components/WindowLoading";
 
+// Só baixa o código desta janela quando ela for aberta.
+const RouteCreationWizard = dynamic(() => import("@/components/routes/RouteCreationWizard").then(m => m.RouteCreationWizard), { ssr: false, loading: () => <WindowLoading /> });
+// Só baixa o código desta janela quando ela for aberta.
+const RouteSplitPlannerWizard = dynamic(() => import("@/components/routes/RouteSplitPlannerWizard").then(m => m.RouteSplitPlannerWizard), { ssr: false, loading: () => <WindowLoading /> });
 const DynamicalRouteMap = dynamic(() => import('@/components/RouteMap'), { ssr: false });
 
 
@@ -244,7 +251,6 @@ function RouteForm({
     initialData,
     technicians,
     drivers,
-    serviceOrders = []
 }: {
     mode: 'add' | 'edit',
     isActive: boolean,
@@ -253,7 +259,6 @@ function RouteForm({
     initialData?: Route | null,
     technicians: Technician[],
     drivers: Driver[],
-    serviceOrders?: ServiceOrder[]
 }) {
     const { toast } = useToast();
     const { activeUnidadeId, appUser } = useAuth();
@@ -274,6 +279,8 @@ function RouteForm({
     const [technicianId, setTechnicianId] = useState<string | undefined>();
     const [driverId, setDriverId] = useState<string | undefined>("none");
     const [parsedStops, setParsedStops] = useState<RouteStop[]>([]);
+    // OS já lançadas para as paradas coladas/da rota em edição, de qualquer data.
+    const { data: serviceOrders } = useRouteOrders(useMemo(() => orderNumbersOf([{ stops: parsedStops }, initialData]), [parsedStops, initialData]));
     const [previewViewTab, setPreviewViewTab] = useState<'list' | 'map' | 'split' | 'plan'>('list');
     // Saída/chegada próprias desta rota (opcionais; sem elas vale a base da unidade).
     // Edição simultânea: carimbo da rota como foi aberta + quem mais está com ela aberta.
@@ -2654,9 +2661,7 @@ export default function RoutesPage() {
         }
         return true;
     };
-    const { data: technicians = [], isLoading: loadingTech } = useTechnicians();
-    const { data: serviceOrders = [], isLoading: loadingSo } = useServiceOrders(2000);
-    const contextLoading = loadingTech || loadingSo;
+    const { data: technicians = [] } = useTechnicians();
     const refreshDynamicData = () => queryClient.invalidateQueries();
 
     // --- Draft routes (always fully loaded, should be small) ---
@@ -2672,6 +2677,8 @@ export default function RoutesPage() {
     const [drivers, setDrivers] = useState<Driver[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [selectedRoute, setSelectedRoute] = useState<Route | null>(null);
+    const orderNumbers = useMemo(() => orderNumbersOf([...draftRoutes, ...activeRoutes, ...inactiveRoutes, selectedRoute]), [draftRoutes, activeRoutes, inactiveRoutes, selectedRoute]);
+    const { data: serviceOrders, isLoading: loadingSo } = useRouteOrders(orderNumbers);
     const [isViewDialogOpen, setIsViewDialogOpen] = useState(false);
     const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
     const [isDeleteDraftDialogOpen, setIsDeleteDraftDialogOpen] = useState(false);
@@ -2684,6 +2691,8 @@ export default function RoutesPage() {
     const [isWizardOpen, setIsWizardOpen] = useState(false);
     const [wizardInitialRoute, setWizardInitialRoute] = useState<Route | null>(null);
     const [isSplitPlannerOpen, setIsSplitPlannerOpen] = useState(false);
+    const wizardUsed = useOpenedOnce(isWizardOpen);
+    const splitPlannerUsed = useOpenedOnce(isSplitPlannerOpen);
     const [isRouteSearchOpen, setIsRouteSearchOpen] = useState(false);
     const [routeSearchTerm, setRouteSearchTerm] = useState("");
 
@@ -3003,6 +3012,15 @@ export default function RoutesPage() {
             deliveryRoutes.forEach(dr => (dr.stops || []).forEach(st => { if (!st.isReallocated) deliveryOrders.add(st.serviceOrder); }));
         } catch (e) { console.warn("Não foi possível consultar as rotas de entrega para a planilha", e); }
 
+        let exportOrders: ServiceOrder[];
+        try {
+            exportOrders = await serviceOrderService.getByNumbers(orderNumbersOf([...activeRoutesToExport, ...draftRoutesToExport, ...deliveryRoutes]));
+        } catch (e) {
+            console.error("Erro ao consultar as OS para a planilha", e);
+            toast({ variant: "destructive", title: "Erro", description: "Não foi possível consultar as OS para montar a planilha. Tente de novo." });
+            return;
+        }
+
         if (activeRoutesToExport.length === 0 && draftRoutesToExport.length === 0 && deliveryRoutes.length === 0) {
             toast({ title: "Atenção", description: "Nenhuma rota ativa ou rascunho encontrado para exportar." });
             return;
@@ -3028,7 +3046,7 @@ export default function RoutesPage() {
 
             (route.stops || []).forEach((stop: RouteStop) => {
                 // Determine OS status the same way the UI does
-                const relatedOsList = serviceOrders.filter(os =>
+                const relatedOsList = exportOrders.filter(os =>
                     os.serviceOrderNumber === stop.serviceOrder && !os.ignoreInRoute &&
                     isAfter(os.date, routeCreatedAt)
                 );
@@ -3091,7 +3109,7 @@ export default function RoutesPage() {
             (dr.stops || []).filter(st => !st.isReallocated).forEach(stop => {
                 if (alreadyListed.has(String(stop.serviceOrder))) return;
                 const sinceMs = osSinceMs(brDateMs(stop.requestDate) || createdMs, stop);
-                const related = serviceOrders.filter(os => os.serviceOrderNumber === stop.serviceOrder && !os.ignoreInRoute && os.date.getTime() >= sinceMs);
+                const related = exportOrders.filter(os => os.serviceOrderNumber === stop.serviceOrder && !os.ignoreInRoute && os.date.getTime() >= sinceMs);
                 const lastOs = related.length > 0 ? [...related].sort((a, b) => b.date.getTime() - a.date.getTime())[0] : null;
                 const outcome = deliveryOutcome(stop, lastOs);
                 const osStatus: ReportRow['status'] = outcome.finalizedAt ? 'Finalizada' : outcome.pendingAt ? 'Pendente' : 'A Fazer';
@@ -3378,7 +3396,7 @@ ${rowsXml}  </Table>
                             />
                             <Label htmlFor="active-routes-filter">Mostrar apenas rotas ativas</Label>
                         </div>
-                       {isLoading ? (
+                       {isLoading || loadingSo ? (
                            <div className="space-y-2 py-2">
                                {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-14 w-full rounded-lg" />)}
                            </div>
@@ -3435,7 +3453,6 @@ ${rowsXml}  </Table>
                             initialData={selectedRouteForEdit}
                             technicians={technicians}
                             drivers={drivers}
-                            serviceOrders={serviceOrders}
                         />
                     </TabsContent>
                 </Tabs>
@@ -3704,18 +3721,18 @@ ${rowsXml}  </Table>
                 </AlertDialogContent>
             </AlertDialog>
 
-            <RouteCreationWizard
+            {wizardUsed && <RouteCreationWizard
                 open={isWizardOpen}
                 onOpenChange={(o) => { setIsWizardOpen(o); if (!o) setWizardInitialRoute(null); }}
                 initialRoute={wizardInitialRoute}
                 onCompleted={() => { fetchRoutes(); refreshDynamicData(); setWizardInitialRoute(null); }}
-            />
+            />}
 
-            <RouteSplitPlannerWizard
+            {splitPlannerUsed && <RouteSplitPlannerWizard
                 open={isSplitPlannerOpen}
                 onOpenChange={setIsSplitPlannerOpen}
                 onCompleted={() => { fetchRoutes(); refreshDynamicData(); }}
-            />
+            />}
         </>
     );
 }

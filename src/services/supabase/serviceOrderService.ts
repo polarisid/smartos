@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { type ServiceOrder } from "@/lib/data";
+import { chunk } from '@/lib/routeQueries';
 
 export const serviceOrderService = {
   async getPaginated(pageSize: number = 10, offset: number = 0, statusFilter?: 'abertas' | 'fechadas', unidadeId?: string | null): Promise<{ orders: ServiceOrder[], lastDoc: any, hasMore: boolean }> {
@@ -153,14 +154,27 @@ export const serviceOrderService = {
   },
 
   // Contagem de uso de cada código de sintoma/reparo por tipo de equipamento,
-  // pra sugerir os "mais usados" no formulário de lançamento rápido. Busca só
-  // as 3 colunas necessárias (bem mais leve que getAll com select('*')).
+  // pra sugerir os "mais usados" no formulário de lançamento rápido. O banco já
+  // devolve a contagem pronta (migração 56); sem ela, conta aqui lendo as 3 colunas.
   async getCodeUsageCounts(): Promise<{
     symptom: Record<string, Record<string, number>>;
     repair: Record<string, Record<string, number>>;
   }> {
     const symptom: Record<string, Record<string, number>> = {};
     const repair: Record<string, Record<string, number>> = {};
+
+    const counted = await supabase.rpc('service_order_code_usage');
+    if (!counted.error) {
+      for (const [eq, kind, code, uses] of (counted.data || []) as [string, string, string, number][]) {
+        const target = kind === 'symptom' ? symptom : repair;
+        target[eq] = target[eq] || {};
+        target[eq][code] = Number(uses);
+      }
+      return { symptom, repair };
+    }
+    // PGRST202 / 42883 = a função ainda não existe no banco. Qualquer outro erro é de verdade.
+    if (counted.error.code !== 'PGRST202' && counted.error.code !== '42883') throw counted.error;
+
     let from = 0;
     const step = 1000;
     let hasMore = true;
@@ -311,21 +325,52 @@ export const serviceOrderService = {
   },
 
   // Em lotes: o filtro .in() vai na URL, e uma lista grande de números estoura o tamanho dela.
+  // Até 6 lotes ao mesmo tempo, para telas com milhares de paradas não esperarem um lote por vez.
   async getByNumbers(numbers: string[]): Promise<ServiceOrder[]> {
-    const unique = Array.from(new Set(numbers.filter(Boolean)));
-    if (unique.length === 0) return [];
-    const batch = 100;
+    const groups = chunk(Array.from(new Set(numbers.filter(Boolean))), 200);
     const rows: any[] = [];
-    for (let i = 0; i < unique.length; i += batch) {
-      const { data, error } = await supabase
+    let next = 0;
+    const worker = async () => {
+      while (next < groups.length) {
+        const group = groups[next++];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase
+            .from('service_orders')
+            .select('*')
+            .in('service_order_number', group)
+            .order('date', { ascending: false })
+            .order('id', { ascending: true })
+            .range(from, from + 999);
+
+          if (error) throw error;
+          rows.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, groups.length) }, worker));
+    // Os lotes chegam fora de ordem: devolve da mais recente para a mais antiga.
+    return rows.map(this.mapFromDb).sort((a, b) => b.date.getTime() - a.date.getTime());
+  },
+
+  // Só as colunas que os painéis somam, de um período. Sem `since`, o histórico inteiro (ainda sem os textos longos).
+  async getSummaryRows(unidadeId?: string | null, since?: Date | null, until?: Date | null): Promise<ServiceOrder[]> {
+    const rows: any[] = [];
+    for (let from = 0; ; from += 1000) {
+      let query = supabase
         .from('service_orders')
-        .select('*')
-        .in('service_order_number', unique.slice(i, i + batch))
+        .select('id, technician_id, service_order_number, date, service_type, equipment_type, is_finalized, ignore_in_route, cleaning_performed, samsung_budget_approved, samsung_budget_value')
         .order('date', { ascending: false })
-        .limit(1000);
+        .order('id', { ascending: true })
+        .range(from, from + 999);
+      if (unidadeId) query = query.eq('unidade_id', unidadeId);
+      if (since) query = query.gte('date', since.toISOString());
+      if (until) query = query.lte('date', until.toISOString());
+      const { data, error } = await query;
 
       if (error) throw error;
       rows.push(...(data || []));
+      if (!data || data.length < 1000) break;
     }
     return rows.map(this.mapFromDb);
   },

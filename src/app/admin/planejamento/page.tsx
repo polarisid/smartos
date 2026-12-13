@@ -22,7 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
-import { useRoutes, useTechnicians, useDrivers } from "@/hooks/queries";
+import { useRoutes, useTechnicians, useDrivers, useRouteSearch } from "@/hooks/queries";
 import { routeService } from "@/services/supabase/routeService";
 import { configService } from "@/services/supabase/configService";
 import { type Route, type RouteStop } from "@/lib/data";
@@ -37,7 +37,6 @@ import {
   Sparkles, Download, MapPin, Calendar, Users, Truck, Rocket,
   Eye, Loader2, List, Edit, Copy, Search, ArrowLeftRight
 } from "lucide-react";
-import { RouteCreationWizard } from "@/components/routes/RouteCreationWizard";
 import { cn } from "@/lib/utils";
 import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice";
 import { RouteRemindersNotice } from "@/components/routes/RouteRemindersNotice";
@@ -45,7 +44,11 @@ import { buildOpenRouteIndex } from "@/lib/duplicateOrders";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar as CalendarComp } from "@/components/ui/calendar";
 import { LoadingSteps, ROUTE_OPTIMIZE_STEPS } from "@/components/motion/LoadingSteps";
+import { useOpenedOnce } from "@/hooks/useOpenedOnce";
+import { WindowLoading } from "@/components/WindowLoading";
 
+// Só baixa o código desta janela quando ela for aberta.
+const RouteCreationWizard = dynamic(() => import("@/components/routes/RouteCreationWizard").then(m => m.RouteCreationWizard), { ssr: false, loading: () => <WindowLoading /> });
 const DynamicalRouteMap = dynamic(() => import('@/components/RouteMap'), { ssr: false });
 
 // ─── Haversine fallback (used only when OSRM is unavailable) ──
@@ -705,11 +708,12 @@ export default function PlanejamentoPage() {
   }, [activeUnidadeId]);
 
   const [searchOS, setSearchOS] = useState("");
-  // A busca de OS olha o histórico inteiro, baixado só quando alguém pesquisa.
-  const { data: searchRoutes, isError: errSearch } = useRoutes({}, { enabled: searchOS.trim().length >= 4 });
+  // A busca de OS olha o histórico inteiro: o banco filtra as rotas que têm o número.
+  const { data: searchRoutes, isError: errSearch } = useRouteSearch(searchOS);
 
   // Wizard de criação de rota (rascunho → otimização → turnos/datas → email → publicar)
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const wizardUsed = useOpenedOnce(isWizardOpen);
   const [wizardInitialRoute, setWizardInitialRoute] = useState<Route | null>(null);
 
   // Edit Dialog state
@@ -2874,12 +2878,12 @@ export default function PlanejamentoPage() {
         </DialogContent>
       </Dialog>
 
-      <RouteCreationWizard
+      {wizardUsed && <RouteCreationWizard
         open={isWizardOpen}
         onOpenChange={(o) => { setIsWizardOpen(o); if (!o) setWizardInitialRoute(null); }}
         initialRoute={wizardInitialRoute}
         onCompleted={() => setWizardInitialRoute(null)}
-      />
+      />}
     </>
   );
 }

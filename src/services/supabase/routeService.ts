@@ -63,6 +63,17 @@ export const routeService = {
     return opts?.includeDelivery ? routes : routes.filter(r => r.kind !== 'delivery');
   },
 
+  /** Rotas com um trecho do número de OS / ASC Job nas paradas. O banco filtra (migração 56); `null` = sem a migração. */
+  async searchByOrder(term: string, unidadeId?: string | null): Promise<Route[] | null> {
+    let query = supabase.rpc('search_routes_by_order', { term });
+    if (unidadeId) query = query.eq('unidade_id', unidadeId);
+    const { data, error } = await query;
+    // PGRST202 / 42883 = a função ainda não existe no banco.
+    if (error && (error.code === 'PGRST202' || error.code === '42883')) return null;
+    if (error) throw error;
+    return ((data || []) as any[]).map(this.mapFromDb).filter(r => r.kind !== 'delivery');
+  },
+
   /** Todas as rotas (inclusive de entrega) que têm alguma destas OS nas paradas, de qualquer data. */
   async getByServiceOrders(serviceOrders: string[], unidadeId?: string | null): Promise<Route[]> {
     const numbers = Array.from(new Set(serviceOrders.filter(Boolean)));

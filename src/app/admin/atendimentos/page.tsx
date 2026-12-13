@@ -12,7 +12,7 @@ import { MultiFilter } from "@/components/MultiFilter";
 import { RouteCodeTag } from "@/components/routes/RouteCodeTag";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import { useRoutes, useServiceOrders } from "@/hooks/queries";
+import { useRoutes } from "@/hooks/queries";
 import { routeService } from "@/services/supabase/routeService";
 import { downloadSpreadsheet, type SheetRow } from "@/lib/spreadsheetXml";
 import { routeCode } from "@/lib/routeCode";
@@ -20,6 +20,8 @@ import { stateToUF } from "@/lib/brStates";
 import { cn } from "@/lib/utils";
 import { deliveryOutcome, osSinceMs } from "@/lib/deliveryHistory";
 import type { Route, RouteStop, ServiceOrder } from "@/lib/data";
+import { useRouteOrders } from "@/hooks/useRouteOrders";
+import { orderNumbersOf } from "@/lib/orderScope";
 
 // ─── Atendimentos: todas as OS que estão em rotas, numa tabela só ───────────────────────────────
 // Cada OS aparece uma vez, com a rota mais relevante (ativa > rascunho > rota de entrega > finalizada), a situação real
@@ -123,7 +125,6 @@ export default function AtendimentosPage() {
         queryFn: () => routeService.getDeliveryRoutes(activeUnidadeId),
         enabled: !!appUser?.uid,
     });
-    const { data: serviceOrders = [], isLoading: loadingOs } = useServiceOrders(2000);
 
     const initial = useMemo(() => (typeof window === "undefined" ? {} : loadPrefs()), []);
     const [search, setSearch] = useState("");
@@ -143,6 +144,10 @@ export default function AtendimentosPage() {
     const [tatMin, setTatMin] = useState<string>(initial.tatMin || "");
     const [sorts, setSorts] = useState<SortLevel[]>(initial.sorts && initial.sorts.length > 0 ? initial.sorts : [{ key: "tatNow", dir: "desc" }]);
     const [shown, setShown] = useState(PAGE);
+
+    // OS das paradas destas rotas, de qualquer data.
+    const { data: serviceOrders, isLoading: loadingOs, isUpdating: updatingOs } =
+        useRouteOrders(useMemo(() => orderNumbersOf([...regularRoutes, ...deliveryRoutes]), [regularRoutes, deliveryRoutes]));
 
     // ── Uma linha por OS ──
     const items = useMemo<Item[]>(() => {
@@ -486,7 +491,7 @@ export default function AtendimentosPage() {
                         <input type="checkbox" checked={includeFinished} onChange={e => { setIncludeFinished(e.target.checked); setShown(PAGE); }} />
                         Incluir rotas finalizadas
                     </label>
-                    {loadingHistory && <span>Carregando rotas...</span>}
+                    {(loadingHistory || updatingOs) && <span>Carregando rotas...</span>}
                     {errRoutes && <span className="font-semibold text-red-600 dark:text-red-400">Não foi possível carregar as rotas. Atualize a página.</span>}
                     {hasFilters && <button type="button" onClick={clearFilters} className="text-primary hover:underline">Limpar filtros</button>}
                     <span className="ml-auto">{visible.length} de {items.length} atendimentos</span>

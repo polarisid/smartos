@@ -19,7 +19,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import { useServiceOrders } from "@/hooks/queries";
 import { cn } from "@/lib/utils";
 import { HelpTip } from "@/components/HelpTip";
 import { parseRouteText } from "@/lib/parseRouteText";
@@ -43,6 +42,8 @@ import { buildOrderHistory, deliveryOutcome, extraPartsOf, newerDeliveriesOf, os
 import { DeliveryHistoryNotice } from "@/components/routes/DeliveryHistoryNotice";
 import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { useRouteOrders } from "@/hooks/useRouteOrders";
+import { orderNumbersOf } from "@/lib/orderScope";
 
 // ─── Rota de entrega ("rota mãe") ───────────────────────────────────────────────────────────────
 // Controla o envio das peças e das OS. Daqui saem rotas filhas por dia, só com as OS ainda não
@@ -185,7 +186,7 @@ export default function DeliveryRoutesPage() {
 
     // Progresso de cada rota de entrega: OS finalizadas e com pendência (mesma leitura da tela da rota: o último
     // lançamento da OS depois da solicitação, ou da criação da rota quando a planilha não traz a data).
-    const { data: allOrders = [] } = useServiceOrders(2000);
+    const { data: allOrders } = useRouteOrders(useMemo(() => orderNumbersOf(routes), [routes]));
     const progressByRoute = useMemo(() => {
         const byNumber = new Map<string, ServiceOrder[]>();
         allOrders.forEach(os => {
@@ -417,7 +418,6 @@ function DeliveryRouteDetail({ routeId, onBack }: { routeId: string; onBack: () 
     const { appUser, activeUnidadeId } = useAuth();
     const { toast } = useToast();
     const queryClient = useQueryClient();
-    const { data: serviceOrders = [] } = useServiceOrders(2000);
 
     // Nomes dados às equipes desta rota de entrega (vazio = "Equipe A", "Equipe B"...).
     const { data: teamNames = {} } = useQuery({
@@ -454,6 +454,8 @@ function DeliveryRouteDetail({ routeId, onBack }: { routeId: string; onBack: () 
         enabled: !!appUser?.uid,
         refetchInterval: 30000,
     });
+    // OS das paradas desta rota e das rotas filhas, de qualquer data, mais as que usaram peça "de outra OS".
+    const { data: serviceOrders } = useRouteOrders(useMemo(() => orderNumbersOf([route, ...children]), [route, children]), { borrowing: true });
     const otherChildByOrder = useMemo(() => {
         const out = new Map<string, Route>();
         const seen = new Set<string>();

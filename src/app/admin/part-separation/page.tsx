@@ -10,7 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
-import { startOfDay, subDays } from "date-fns";
+import { startOfDay, subDays, format } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
 import { routeService } from "@/services/supabase/routeService";
 import { type Route, type RouteStop, type RoutePart, type Technician, type ServiceOrder } from "@/lib/data";
@@ -18,7 +18,6 @@ import { serviceOrderService } from "@/services/supabase/serviceOrderService";
 import { entriesFromCodes, mergeServerCodes } from "@/lib/trackingCodes";
 import { borrowedFromOrder, lentFromOrder, lentNotice, partUsageInStop } from "@/lib/partUsage";
 import { Printer, Smartphone, Table as TableIcon, Activity, CheckCircle2, AlertCircle, FileBarChart2, Search, ChevronDown, PackageSearch, Save, FileDown, CheckCircle, ScanLine, Copy, Loader2, Route as RouteIcon, XCircle, Share2 } from "lucide-react";
-import { useServiceOrders } from "@/hooks/queries";
 import { matchesRouteCode, routeCode } from "@/lib/routeCode";
 import { RouteCodeTag } from "@/components/routes/RouteCodeTag";
 import { buildPriorDispatchLookup, describePriorDispatches, type PriorDispatch } from "@/lib/partDispatchHistory";
@@ -33,6 +32,8 @@ import { isAfter, startOfMonth, endOfMonth, isWithinInterval, getMonth, getYear,
 import { ptBR } from "date-fns/locale";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { activeStops, withoutReallocated } from "@/lib/routeStops";
+import { useRouteOrders } from "@/hooks/useRouteOrders";
+import { orderNumbersOf } from "@/lib/orderScope";
 
 // jsPDF e xlsx são pesados: só baixam quando o usuário gera o PDF / a planilha.
 async function loadJsPdf() {
@@ -262,8 +263,16 @@ function RouteList({ getPriorDispatches, getOtherDelivery, routes, onSaveChanges
     );
 }
 
-function MonthlyPartsSummary({ serviceOrders, routes }: { serviceOrders: ServiceOrder[], routes: Route[] }) {
+function MonthlyPartsSummary({ routes }: { routes: Route[] }) {
     const [selectedDate, setSelectedDate] = useState(new Date());
+    // O resumo soma TODAS as OS do mês escolhido, inclusive as que não estão em nenhuma rota: busca pelo mês.
+    const { activeUnidadeId, appUser } = useAuth();
+    const { data: serviceOrders = [] } = useQuery({
+        queryKey: ['service-orders', 'month', format(selectedDate, 'yyyy-MM'), activeUnidadeId, appUser?.uid],
+        queryFn: () => serviceOrderService.getByDateRange(startOfMonth(selectedDate), endOfMonth(selectedDate), activeUnidadeId),
+        enabled: !!appUser?.uid,
+        staleTime: 60 * 1000,
+    });
 
     const monthlyUsedParts = useMemo(() => {
         const start = startOfMonth(selectedDate);
@@ -1168,7 +1177,9 @@ export default function PartSeparationPage() {
         gcTime: 30 * 60 * 1000,
     });
     const historyRoutes = useMemo(() => [...recentRoutes, ...(olderRoutes || [])], [recentRoutes, olderRoutes]);
-    const { data: serviceOrders = [], isLoading: isContextLoading } = useServiceOrders(2000);
+    // Só importam as OS das rotas mostradas (os últimos 30 dias), de qualquer data, mais as que usaram peça "de outra OS".
+    const { data: serviceOrders, isLoading: isContextLoading, isUpdating: loadingOrders } =
+        useRouteOrders(useMemo(() => orderNumbersOf(recentRoutes), [recentRoutes]), { borrowing: true });
     const [trackingCodes, setTrackingCodes] = useState<Record<string, Record<string, Record<string, string>>>>({}); // { routeId: { stopServiceOrder: { partCode: trackingCode } } }
     const [filterText, setFilterText] = useState("");
     const getPriorDispatches = useMemo(() => buildPriorDispatchLookup(historyRoutes, serviceOrders), [historyRoutes, serviceOrders]);
@@ -1318,7 +1329,7 @@ export default function PartSeparationPage() {
     };
 
     const handleGeneratePdf = async (route: Route) => {
-        if (loadingHistory) {
+        if (loadingHistory || loadingOrders) {
             toast({ title: "Carregando o histórico de rotas", description: "Aguarde alguns segundos e gere o PDF de novo: os avisos de peça que já saiu dependem dele." });
             return;
         }
@@ -1616,7 +1627,7 @@ export default function PartSeparationPage() {
                     </p>
                 )}
 
-                {isLoading ? (
+                {isLoading || isContextLoading ? (
                     <p className="text-center text-muted-foreground py-10">Carregando rotas...</p>
                 ) : (
                     <Tabs defaultValue="active">
@@ -1669,7 +1680,7 @@ export default function PartSeparationPage() {
                             />
                         </TabsContent>
                          <TabsContent value="summary" className="mt-6">
-                           <MonthlyPartsSummary serviceOrders={serviceOrders} routes={allRoutes} />
+                           <MonthlyPartsSummary routes={allRoutes} />
                            <PartsSummary routes={filteredRoutes} serviceOrders={serviceOrders} />
                         </TabsContent>
                         <TabsContent value="mobile" className="mt-6">

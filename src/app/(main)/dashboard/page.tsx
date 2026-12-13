@@ -1,8 +1,9 @@
 "use client";
-import { useTechnicians, useServiceOrders, useReturns, useIndicators, useChargebacks } from "@/hooks/queries";
+import { useTechnicians, useOrderSummaries, useReturns, useIndicators, useChargebacks } from "@/hooks/queries";
 import dynamic from "next/dynamic";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertCircle } from "lucide-react";
+import { startOfMonth } from "date-fns";
 
 const PerformanceDashboard = dynamic(
   () => import("@/components/dashboard/PerformanceDashboard").then(m => m.PerformanceDashboard),
@@ -22,7 +23,8 @@ const PerformanceDashboard = dynamic(
 
 export default function DashboardPage() {
   const { data: technicians = [], isError: errTech } = useTechnicians();
-  const { data: serviceOrders = [], isError: errSo } = useServiceOrders(2000);
+  // O painel só soma o mês atual.
+  const { data: serviceOrders = [], isError: errSo } = useOrderSummaries(startOfMonth(new Date()));
   const { data: returns = [], isError: errRet } = useReturns();
   const { data: indicators = [], isError: errInd } = useIndicators();
   const { data: chargebacks = [], isError: errChar } = useChargebacks();

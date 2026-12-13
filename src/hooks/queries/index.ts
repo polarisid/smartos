@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { technicianService } from "@/services/supabase/technicianService";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
@@ -28,11 +29,12 @@ export function useTechnicians() {
   });
 }
 
-export function useServiceOrders(limit?: number) {
+/** As N OS mais recentes. Para as OS de rotas use useRouteOrders; para painéis, useOrderSummaries. */
+export function useServiceOrders(limit: number) {
   const { activeUnidadeId, appUser } = useAuth();
   return useQuery({
     queryKey: ['service-orders', limit, activeUnidadeId, appUser?.uid],
-    queryFn: () => limit ? serviceOrderService.getRecentOrders(limit, activeUnidadeId) : serviceOrderService.getAll(activeUnidadeId),
+    queryFn: () => serviceOrderService.getRecentOrders(limit, activeUnidadeId),
     staleTime: 1 * 60 * 1000,
   });
 }
@@ -50,21 +52,28 @@ function hashNumbers(sorted: string[]): string {
  */
 export function useServiceOrdersByNumbers(numbers: string[]) {
   const { activeUnidadeId, appUser } = useAuth();
-  const sorted = Array.from(new Set(numbers.filter(Boolean))).sort();
+  // Telas com milhares de paradas: só reordena quando a lista muda.
+  const { sorted, hash } = useMemo(() => {
+    const list = Array.from(new Set(numbers.filter(Boolean))).sort();
+    return { sorted: list, hash: hashNumbers(list) };
+  }, [numbers]);
   return useQuery({
-    queryKey: ['service-orders', 'by-numbers', hashNumbers(sorted), activeUnidadeId, appUser?.uid],
+    queryKey: ['service-orders', 'by-numbers', hash, activeUnidadeId, appUser?.uid],
     queryFn: () => serviceOrderService.getByNumbers(sorted),
     enabled: sorted.length > 0,
     staleTime: 1 * 60 * 1000,
+    // Ao carregar mais rotas, mantém o que já veio enquanto busca as novas (os status não piscam).
+    placeholderData: keepPreviousData,
   });
 }
 
 /** OS lançadas com peça "de outra OS": é só o que precisa para saber o quanto cada OS de origem cedeu. */
-export function useBorrowingOrders() {
+export function useBorrowingOrders(enabled = true) {
   const { activeUnidadeId, appUser } = useAuth();
   return useQuery({
     queryKey: ['service-orders', 'borrowing', activeUnidadeId, appUser?.uid],
     queryFn: () => serviceOrderService.getBorrowingOrders(activeUnidadeId),
+    enabled,
     staleTime: 1 * 60 * 1000,
   });
 }
@@ -126,6 +135,32 @@ export function useRoutes(
   });
 }
 
+/** Busca de rotas por número de OS, a partir de 4 caracteres. Espera a digitação parar antes de consultar. */
+export function useRouteSearch(term: string) {
+  const { activeUnidadeId, appUser } = useAuth();
+  const wanted = term.trim();
+  const [settled, setSettled] = useState(wanted);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(wanted), 300);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+  const query = useQuery({
+    queryKey: ['routes', 'search', settled, activeUnidadeId, appUser?.uid],
+    queryFn: () => routeService.searchByOrder(settled, activeUnidadeId),
+    enabled: settled.length >= 4 && !!appUser?.uid,
+    staleTime: 60 * 1000,
+  });
+  // Sem a migração 56 o banco não filtra: baixa o histórico uma vez só (e reaproveita nas próximas buscas).
+  const missing = query.data === null;
+  const everything = useRoutes({}, { enabled: missing });
+  // Enquanto a digitação não assenta, não mostra o resultado do texto anterior.
+  const current = settled === wanted;
+  return {
+    data: !current ? undefined : missing ? everything.data : query.data ?? undefined,
+    isError: current && (query.isError || (missing && everything.isError)),
+  };
+}
+
 export function useReturns() {
   const { activeUnidadeId, appUser } = useAuth();
   return useQuery({
@@ -158,6 +193,17 @@ export function usePresets() {
     queryKey: ['presets'],
     queryFn: () => presetService.getAll(),
     staleTime: 10 * 60 * 1000,
+  });
+}
+
+/** OS de um período só com as colunas que os painéis somam. `since` null = tudo. */
+export function useOrderSummaries(since: Date | null, until?: Date | null) {
+  const { activeUnidadeId, appUser } = useAuth();
+  return useQuery({
+    queryKey: ['service-orders', 'summaries', since?.toISOString() ?? 'all', until?.toISOString() ?? null, activeUnidadeId, appUser?.uid],
+    queryFn: () => serviceOrderService.getSummaryRows(activeUnidadeId, since, until),
+    staleTime: 2 * 60 * 1000,
+    placeholderData: keepPreviousData,
   });
 }
 

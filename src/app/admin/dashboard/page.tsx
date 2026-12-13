@@ -15,10 +15,13 @@ import { type ServiceOrder, type Technician, type Return, type Chargeback, type 
 import { startOfWeek, startOfMonth, isAfter, startOfYear, isToday, eachWeekOfInterval, endOfWeek, subWeeks, subMonths, subYears, subDays, format, startOfDay, endOfDay, isBefore, parse, isValid } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useTechnicians, useServiceOrders, useReturns, useChargebacks, useActiveRoutes, useDraftRoutes, useRoutes } from "@/hooks/queries";
+import { useTechnicians, useOrderSummaries, useReturns, useChargebacks, useActiveRoutes, useDraftRoutes, useRoutes } from "@/hooks/queries";
 import { ResponsiveContainer, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import React from "react";
 import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
+import { useRouteOrders } from "@/hooks/useRouteOrders";
+import { orderNumbersOf } from "@/lib/orderScope";
+import { dashboardSince } from "@/lib/dashboardRange";
 
 // Selo de variação vs. o período equivalente anterior (ex: essa semana x semana
 // passada). `goodDirection` diz se subir é bom (OS, faturamento) ou ruim
@@ -56,6 +59,8 @@ function StatIconBadge({ icon: Icon, colorClass }: { icon: React.ElementType; co
 function GeneralDashboard({
     technicians,
     serviceOrders,
+    routeOrders,
+    isUpdating,
     returns,
     chargebacks,
     activeRoutes,
@@ -66,6 +71,8 @@ function GeneralDashboard({
 }: {
     technicians: Technician[],
     serviceOrders: ServiceOrder[],
+    routeOrders: ServiceOrder[],
+    isUpdating: boolean,
     returns: Return[],
     chargebacks: Chargeback[],
     activeRoutes: Route[],
@@ -174,7 +181,7 @@ function GeneralDashboard({
     activeRoutes.forEach(route => {
         (route.stops || []).filter(st => !st.isReallocated).forEach(stop => {
             if ((stop.firstVisitDate || '').trim() !== todayStr) return;
-            const matchedOs = serviceOrders
+            const matchedOs = routeOrders
                 .filter(os => os.serviceOrderNumber === stop.serviceOrder && !os.ignoreInRoute && route.createdAt && isAfter(os.date, route.createdAt))
                 .sort((a, b) => b.date.getTime() - a.date.getTime())[0];
             const status: 'completed' | 'pending' | 'todo' = matchedOs
@@ -214,7 +221,7 @@ function GeneralDashboard({
             }
             if (!isPastStop) return;
 
-            const hasAnyOs = serviceOrders.some(os =>
+            const hasAnyOs = routeOrders.some(os =>
                 os.serviceOrderNumber === stop.serviceOrder && !os.ignoreInRoute && route.createdAt && isAfter(os.date, route.createdAt)
             );
             if (hasAnyOs) return;
@@ -238,7 +245,7 @@ function GeneralDashboard({
         const stops = (route.stops || []).filter(st => !st.isReallocated);
         if (stops.length === 0) return null;
         const completed = stops.filter(stop => {
-            const relatedOs = serviceOrders.filter(os =>
+            const relatedOs = routeOrders.filter(os =>
                 os.serviceOrderNumber === stop.serviceOrder && !os.ignoreInRoute && route.createdAt && isAfter(os.date, route.createdAt)
             );
             if (relatedOs.length === 0) return false;
@@ -336,7 +343,7 @@ function GeneralDashboard({
     return (
         <div className="flex flex-col gap-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <h1 className="text-2xl font-bold">Dashboard</h1>
+                <h1 className="text-2xl font-bold">Dashboard{isUpdating && <span className="ml-3 text-sm font-normal text-muted-foreground">Atualizando…</span>}</h1>
                 <Tabs defaultValue="this_month" onValueChange={(value) => setFilterPeriod(value as any)} className="w-full sm:w-auto">
                     <TabsList className="grid w-full grid-cols-3 sm:grid-cols-5">
                         <TabsTrigger value="today">Hoje</TabsTrigger>
@@ -536,7 +543,7 @@ function GeneralDashboard({
 
             <div>
                 <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-3">Resumo do período selecionado</h2>
-             <div className="stagger-in grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
+             <div className={`stagger-in grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4 transition-opacity ${isUpdating ? "opacity-50" : ""}`}>
                 <Card>
                 <CardHeader className="flex flex-row items-start justify-between gap-1 space-y-0 p-3 pb-1 sm:p-6 sm:pb-2">
                     <CardTitle className="text-xs sm:text-sm font-medium leading-tight">Ordens de Serviço ({filterLabels[filterPeriod]})</CardTitle>
@@ -779,7 +786,9 @@ export default function DashboardPage() {
     const [filterPeriod, setFilterPeriod] = useState<'today' | 'this_week' | 'this_month' | 'this_year' | 'all_time'>('this_month');
     
     const { data: technicians = [], isLoading: loadingTech } = useTechnicians();
-    const { data: serviceOrders = [], isLoading: loadingSo } = useServiceOrders();
+    // Só o período escolhido (mais o anterior e as 8 semanas do gráfico); tudo apenas no "Total".
+    const since = useMemo(() => dashboardSince(filterPeriod, new Date()), [filterPeriod]);
+    const { data: serviceOrders = [], isLoading: loadingSo, isPlaceholderData: updatingSo } = useOrderSummaries(since);
     const { data: returns = [], isLoading: loadingRet } = useReturns();
     const { data: chargebacks = [], isLoading: loadingChar } = useChargebacks();
     const { data: activeRoutes = [], isLoading: loadingActiveRoutes } = useActiveRoutes();
@@ -787,7 +796,10 @@ export default function DashboardPage() {
     // A efetividade de rotas olha só o último mês: não baixa o histórico inteiro.
     const { data: allRoutes = [], isLoading: loadingAllRoutes } = useRoutes({ since: startOfDay(subMonths(new Date(), 1)) });
 
-    const isLoading = loadingTech || loadingSo || loadingRet || loadingChar || loadingActiveRoutes || loadingDraftRoutes || loadingAllRoutes;
+    // OS das paradas das rotas (andamento de hoje, atrasos e efetividade), de qualquer data.
+    const { data: routeOrders, isLoading: loadingRouteOrders } = useRouteOrders(useMemo(() => orderNumbersOf([...activeRoutes, ...draftRoutes, ...allRoutes]), [activeRoutes, draftRoutes, allRoutes]));
+
+    const isLoading = loadingTech || loadingSo || loadingRet || loadingChar || loadingActiveRoutes || loadingDraftRoutes || loadingAllRoutes || loadingRouteOrders;
 
     if (isLoading) {
         return (
@@ -815,6 +827,8 @@ export default function DashboardPage() {
                 <GeneralDashboard
                     technicians={technicians}
                     serviceOrders={serviceOrders}
+                    routeOrders={routeOrders}
+                    isUpdating={updatingSo}
                     returns={returns}
                     chargebacks={chargebacks}
                     activeRoutes={activeRoutes}

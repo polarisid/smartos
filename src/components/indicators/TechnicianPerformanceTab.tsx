@@ -9,7 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Gauge, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import { startOfMonth, endOfMonth, addMonths, isWithinInterval, isAfter, format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { useTechnicians, useServiceOrders, useReturns, useRoutes } from "@/hooks/queries";
+import { useTechnicians, useOrderSummaries, useReturns, useRoutes } from "@/hooks/queries";
+import { useRouteOrders } from "@/hooks/useRouteOrders";
+import { mergeOrders, orderNumbersOf } from "@/lib/orderScope";
 
 type SortKey = "pendingRate" | "effectiveness" | "returnRate" | "osCount" | "revenue";
 
@@ -37,12 +39,15 @@ function rateBadgeClass(value: number | null, invert: boolean): string {
 
 export function TechnicianPerformanceTab() {
   const { data: technicians = [], isLoading: loadingTech } = useTechnicians();
-  const { data: serviceOrders = [], isLoading: loadingSo } = useServiceOrders();
   const { data: returns = [], isLoading: loadingReturns } = useReturns();
   const [month, setMonth] = useState<Date>(() => startOfMonth(new Date()));
   // Só as rotas do mês escolhido em diante (a efetividade é por mês), não o histórico inteiro.
   const { data: allRoutes = [], isLoading: loadingRoutes } = useRoutes({ since: month });
-  const isLoading = loadingTech || loadingSo || loadingReturns || loadingRoutes;
+  // OS do mês (totais) mais as das paradas dessas rotas, que podem ter sido atendidas depois do mês.
+  const { data: monthOrders = [], isLoading: loadingSo, isPlaceholderData: otherMonth } = useOrderSummaries(month, endOfMonth(month));
+  const { data: routeOrders, isLoading: loadingRouteOrders } = useRouteOrders(useMemo(() => orderNumbersOf(allRoutes), [allRoutes]));
+  const serviceOrders = useMemo(() => mergeOrders(monthOrders, routeOrders), [monthOrders, routeOrders]);
+  const isLoading = loadingTech || loadingSo || loadingReturns || loadingRoutes || loadingRouteOrders || otherMonth;
   const [sortKey, setSortKey] = useState<SortKey>("pendingRate");
 
   const monthStart = month;

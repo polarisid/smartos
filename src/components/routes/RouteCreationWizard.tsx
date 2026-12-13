@@ -27,7 +27,7 @@ import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice
 import { RouteRemindersNotice } from "@/components/routes/RouteRemindersNotice";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
-import { useTechnicians, useDrivers, useServiceOrders } from "@/hooks/queries";
+import { useTechnicians, useDrivers } from "@/hooks/queries";
 import { routeService } from "@/services/supabase/routeService";
 import { configService } from "@/services/supabase/configService";
 import { triggerWebhook } from "@/lib/webhook";
@@ -43,6 +43,8 @@ import { buildRouteEmailPayload, copyRouteEmailToClipboard, formatLegTempo } fro
 import { SortableStopCard } from "./SortableStopCard";
 import { StopSummaryCard } from "./StopSummaryCard";
 import { LoadingSteps, ROUTE_OPTIMIZE_STEPS } from "@/components/motion/LoadingSteps";
+import { useRouteOrders } from "@/hooks/useRouteOrders";
+import { orderNumbersOf } from "@/lib/orderScope";
 
 const DynamicalRouteMap = dynamic(() => import("@/components/RouteMap"), { ssr: false });
 
@@ -70,20 +72,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
   const queryClient = useQueryClient();
   const { data: technicians = [] } = useTechnicians();
   const { data: drivers = [] } = useDrivers();
-  const { data: serviceOrders = [] } = useServiceOrders(2000);
 
-  // Último atendimento (mais recente) e total de atendimentos por número de OS —
-  // usado para mostrar o selo "Visitada" com o resumo da última visita.
-  const { lastVisitByOs, visitCountByOs } = useMemo(() => {
-    const last = new Map<string, ServiceOrder>();
-    const count = new Map<string, number>();
-    for (const os of serviceOrders) {
-      count.set(os.serviceOrderNumber, (count.get(os.serviceOrderNumber) || 0) + 1);
-      const prev = last.get(os.serviceOrderNumber);
-      if (!prev || os.date.getTime() > prev.date.getTime()) last.set(os.serviceOrderNumber, os);
-    }
-    return { lastVisitByOs: last, visitCountByOs: count };
-  }, [serviceOrders]);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [routeId, setRouteId] = useState<string | null>(null);
@@ -105,6 +94,20 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
   const [pasteText, setPasteText] = useState("");
   const [stops, setStops] = useState<RouteStop[]>([]);
   const [cloudPickerOpen, setCloudPickerOpen] = useState(false);
+  const { data: serviceOrders } = useRouteOrders(useMemo(() => orderNumbersOf([{ stops }]), [stops]));
+
+  // Último atendimento (mais recente) e total de atendimentos por número de OS —
+  // usado para mostrar o selo "Visitada" com o resumo da última visita.
+  const { lastVisitByOs, visitCountByOs } = useMemo(() => {
+    const last = new Map<string, ServiceOrder>();
+    const count = new Map<string, number>();
+    for (const os of serviceOrders) {
+      count.set(os.serviceOrderNumber, (count.get(os.serviceOrderNumber) || 0) + 1);
+      const prev = last.get(os.serviceOrderNumber);
+      if (!prev || os.date.getTime() > prev.date.getTime()) last.set(os.serviceOrderNumber, os);
+    }
+    return { lastVisitByOs: last, visitCountByOs: count };
+  }, [serviceOrders]);
   // Saída/chegada específicas desta rota (opcionais) - null = base da unidade.
   const [startPoint, setStartPoint] = useState<RoutePoint | null>(null);
   const [endPoint, setEndPoint] = useState<RoutePoint | null>(null);
