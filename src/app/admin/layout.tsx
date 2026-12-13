@@ -9,16 +9,9 @@ import {
   useSidebar,
   Sidebar,
   SidebarHeader,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarGroupContent,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
   SidebarFooter,
   SidebarInset,
-  SidebarTrigger
+  SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -28,12 +21,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
 import { supabase } from "@/lib/supabase"
-import { LayoutGrid, Users as UsersIcon, Tag, LogOut, ClipboardCheck, Bookmark, History, Target, Route, ClipboardList, PackageSearch, FileMinus, Users, Truck, BarChart2, Activity, CalendarDays, Settings, Camera, Calculator, Loader2, Building2, KeyRound, Copy, Check, Shuffle, LifeBuoy, ListChecks, Car, FileCheck2, Receipt, Wallet, Package, PhoneCall } from "lucide-react"
+import { LogOut, Loader2, Building2, KeyRound, Copy, Check, Shuffle } from "lucide-react"
 import { Logo } from "@/components/Logo"
-import { NewBadge } from "@/components/NewBadge"
+import { AdminNav } from "@/components/AdminNav"
 import { unidadeService, UNIDADES_CHANGED_EVENT } from "@/services/supabase/unidadeService"
 import { type Unidade } from "@/lib/data"
-import { motion, MotionConfig } from "framer-motion";
 
 // Atalho pra qualquer admin/master trocar a própria senha sem precisar se
 // achar na tabela de Usuários - a mesma rota já valida no servidor que
@@ -207,61 +199,6 @@ function AppLoadingScreen({ message }: { message: string }) {
   )
 }
 
-// Itens agrupados por função no dia a dia (não por ordem alfabética/de
-// criação) - a estrutura em si vira uma pista de navegação: "onde eu
-// acompanho as coisas" vs "onde eu trabalho" vs "onde eu cadastro" vs "onde
-// eu configuro". Definido fora do componente pra não realocar a cada render.
-const NAV_GROUPS = [
-  {
-    label: "Visão Geral",
-    items: [
-      { href: '/admin/dashboard', label: 'Dashboard', Icon: LayoutGrid, tooltip: 'Dashboard' },
-      { href: '/command-center', label: 'Command Center', Icon: Activity, tooltip: 'Command Center' },
-      { href: '/admin/analytics', label: 'Análise de Produtividade', Icon: BarChart2, tooltip: 'Análise de Produtividade' },
-      { href: '/admin/indicators', label: 'Indicadores', Icon: Target, tooltip: 'Indicadores' },
-    ],
-  },
-  {
-    label: "Operação",
-    items: [
-      { href: '/admin/service-orders', label: 'Ordens de Serviço', Icon: ClipboardCheck, tooltip: 'Ordens de Serviço' },
-      { href: '/admin/encerramento', label: 'Encerramento de Ordens', Icon: FileCheck2, tooltip: 'Encerramento de Ordens: texto do técnico, peças usadas e rastreios' },
-      { href: '/admin/atendimentos', label: 'Atendimentos', Icon: ListChecks, tooltip: 'Atendimentos: todas as OS em rotas, com TAT atual e projetado' },
-      { href: '/admin/conferencia-os', label: 'Conferência de OS', Icon: PhoneCall, tooltip: 'Conferência de OS: OS abertas no outro sistema (com telefone) cruzadas com rotas e atendimentos' },
-      { href: '/admin/routes', label: 'Rotas', Icon: Route, tooltip: 'Rotas' },
-      { href: '/admin/delivery-routes', label: 'Rotas de Entrega', Icon: Truck, tooltip: 'Rotas de Entrega: controle de peças e OS, com rotas filhas por dia' },
-      { href: '/admin/planejamento', label: 'Planejamento', Icon: CalendarDays, tooltip: 'Planejamento de Rotas' },
-      { href: '/admin/part-separation', label: 'Conferência de Peças', Icon: PackageSearch, tooltip: 'Conferência de Peças' },
-      { href: '/admin/cost-calculator', label: 'Calculadora de Custo', Icon: Calculator, tooltip: 'Calculadora de Custo de Deslocamento' },
-      { href: '/admin/quotes', label: 'Orçamentos', Icon: Wallet, tooltip: 'Orçamentos: aprovação, vínculo com a OS e pagamentos' },
-      { href: '/admin/gastos', label: 'Gastos de Rotas', Icon: Receipt, tooltip: 'Gastos de rotas: alimentação, hospedagem e outros, com comprovante' },
-      { href: '/admin/checklists', label: 'Checklists', Icon: ClipboardList, tooltip: 'Checklists' },
-      { href: '/admin/reports', label: 'Relatórios Fotográficos', Icon: Camera, tooltip: 'Relatórios Fotográficos' },
-      { href: '/admin/returns', label: 'Retornos', Icon: History, tooltip: 'Retornos' },
-    ],
-  },
-  {
-    label: "Cadastros",
-    items: [
-      { href: '/admin/technicians', label: 'Técnicos', Icon: UsersIcon, tooltip: 'Técnicos' },
-      { href: '/admin/drivers', label: 'Condutores', Icon: Truck, tooltip: 'Condutores' },
-      { href: '/admin/vehicles', label: 'Veículos e Km', Icon: Car, tooltip: 'Veículos e controle de km rodado' },
-      { href: '/admin/estoque', label: 'Ferramentas e Insumos', Icon: Package, tooltip: 'Ferramentas e insumos: estoque, entregas aos técnicos e devoluções', newUntil: '2027-01-15' },
-      { href: '/admin/unidades', label: 'Unidades', Icon: Building2, tooltip: 'Unidades (só master)' },
-      { href: '/admin/users', label: 'Usuários', Icon: Users, tooltip: 'Usuários' },
-      { href: '/admin/codes', label: 'Códigos', Icon: Tag, tooltip: 'Códigos' },
-      { href: '/admin/presets', label: 'Presets', Icon: Bookmark, tooltip: 'Presets' },
-    ],
-  },
-  {
-    label: "Sistema",
-    items: [
-      { href: '/admin/settings', label: 'Configurações', Icon: Settings, tooltip: 'Configurações do Sistema' },
-      { href: '/admin/ajuda', label: 'Ajuda', Icon: LifeBuoy, tooltip: 'Como usar o sistema' },
-    ],
-  },
-] as const;
-
 // Cabeçalho do celular: menu, logo e, para o master, a troca de unidade sem precisar abrir o menu.
 function MobileHeader() {
     const { appUser } = useAuth();
@@ -287,7 +224,6 @@ function CloseMobileMenuOnNavigate() {
 const AdminSidebar = memo(function AdminSidebar({children}: {children: React.ReactNode}) {
     const pathname = usePathname()
     const { user, logout, appUser } = useAuth();
-    const isActive = (path: string) => pathname.startsWith(path) && (pathname === path || pathname.charAt(path.length) === '/')
 
     const handleLogout = async () => {
         try {
@@ -315,28 +251,7 @@ const AdminSidebar = memo(function AdminSidebar({children}: {children: React.Rea
                         </div>
                     )}
                 </SidebarHeader>
-                <MotionConfig reducedMotion="user">
-                <SidebarContent className="px-2">
-                    {NAV_GROUPS.map((group) => (
-                        <SidebarGroup key={group.label} className="p-0 pt-3 first:pt-0">
-                            <SidebarGroupLabel className="h-6 px-2 text-[10px] font-mono uppercase tracking-widest text-sidebar-foreground/40">
-                                {group.label}
-                            </SidebarGroupLabel>
-                            <SidebarGroupContent>
-                                <SidebarMenu>
-                                    {group.items.filter(i => i.href !== '/admin/unidades' || appUser?.role === 'master').map(({ href, label, Icon, tooltip, ...rest }) => (
-                                        <SidebarMenuItem key={href}>
-                                            <SidebarMenuButton asChild isActive={isActive(href)} tooltip={tooltip} className="relative text-sidebar-foreground/60 transition-all duration-200 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground hover:translate-x-0.5 data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-foreground data-[active=true]:font-semibold rounded-lg [&[data-active=true]_svg]:text-sidebar-primary">
-                                                <Link href={href}>{isActive(href) && <motion.span layoutId="admin-nav-indicator" transition={{ type: "spring", stiffness: 500, damping: 38 }} className="absolute left-0 inset-y-0 my-auto h-4 w-1 rounded-full bg-sidebar-primary" />}<Icon className="w-4 h-4" /> <span>{label}</span>{(rest as { newUntil?: string }).newUntil && <NewBadge until={(rest as { newUntil: string }).newUntil} />}</Link>
-                                            </SidebarMenuButton>
-                                        </SidebarMenuItem>
-                                    ))}
-                                </SidebarMenu>
-                            </SidebarGroupContent>
-                        </SidebarGroup>
-                    ))}
-                </SidebarContent>
-                </MotionConfig>
+                <AdminNav pathname={pathname} isMaster={appUser?.role === 'master'} />
                 <SidebarFooter>
                     <div className="flex items-center justify-between p-3 m-2 rounded-xl bg-sidebar-accent/50 border border-sidebar-border hover:bg-sidebar-accent transition-colors">
                         <div className="flex items-center gap-3 overflow-hidden">

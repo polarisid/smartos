@@ -26,16 +26,18 @@ export function useOpenOrders(opts?: { withStops?: boolean }) {
     retry: false,
   });
   const orders = external.data?.orders;
+  const orderList = useMemo(() => orders ?? [], [orders]);
 
   // Atendimentos já lançados no SmartOS para essas OS (em lotes, pelo serviço).
   const numbers = useMemo(() => (orders ?? []).map(o => o.os), [orders]);
   const launchedQuery = useQuery({
-    queryKey: ["external-launched", ...keyBase, numbers.length, external.data?.fetchedAt],
-    queryFn: async () => (await serviceOrderService.getByNumbers(numbers)).map(o => o.serviceOrderNumber),
+    queryKey: ["external-launched-orders", ...keyBase, numbers.length, external.data?.fetchedAt],
+    queryFn: () => serviceOrderService.getByNumbers(numbers),
     enabled: numbers.length > 0,
     staleTime: 2 * 60 * 1000,
   });
-  const launched = launchedQuery.data ?? [];
+  const launchedOrders = useMemo(() => launchedQuery.data ?? [], [launchedQuery.data]);
+  const launched = useMemo(() => launchedOrders.map(o => o.serviceOrderNumber), [launchedOrders]);
 
   // Rotas ativas e também as em rascunho: a OS que já está num rascunho não está "solta" (aparece como "Em rota", com "(rascunho)").
   const routesQuery = useActiveRoutes();
@@ -63,12 +65,15 @@ export function useOpenOrders(opts?: { withStops?: boolean }) {
   return {
     external: external.data,
     stops: external.data?.stops,
-    orders: orders ?? [],
+    orders: orderList,
     rows,
     counts,
     routes,
+    launchedOrders,
     needUnidade,
     isLoading: external.isLoading,
+    /** Atendimentos e rotas daqui ainda chegando: sem eles toda OS pareceria solta. */
+    isLoadingSmartOs: launchedQuery.isLoading || routesQuery.isLoading || draftsQuery.isLoading,
     isFetching: external.isFetching,
     error: external.error,
     refetch: external.refetch,

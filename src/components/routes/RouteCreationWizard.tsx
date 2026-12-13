@@ -61,11 +61,13 @@ type WizardProps = {
   onOpenChange: (open: boolean) => void;
   /** Rascunho já existente pra retomar (ex: "Continuar Rascunho"). Omitir para criar do zero. */
   initialRoute?: Route | null;
+  /** Paradas já escolhidas (ex.: selecionadas na Conferência de OS) para uma rota nova. */
+  initialStops?: RouteStop[];
   /** Chamado depois que a rota é publicada com sucesso. */
   onCompleted?: () => void;
 };
 
-export function RouteCreationWizard({ open, onOpenChange, initialRoute, onCompleted }: WizardProps) {
+export function RouteCreationWizard({ open, onOpenChange, initialRoute, initialStops, onCompleted }: WizardProps) {
   const { toast } = useToast();
   const { activeUnidadeId, appUser } = useAuth();
   const isMaster = appUser?.role === 'master';
@@ -188,6 +190,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, onComple
     } else {
       resetAll();
       setStep(1);
+      if (initialStops && initialStops.length > 0) handleAddCloudStops(initialStops);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialRoute]);
