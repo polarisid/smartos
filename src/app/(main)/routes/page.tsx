@@ -26,16 +26,29 @@ import { RouteLivePlan } from "@/components/routes/RouteLivePlan";
 import { HelpTip } from "@/components/HelpTip";
 import { RouteCodeTag } from "@/components/routes/RouteCodeTag";
 import { RoutePartTracking } from "@/components/RoutePartTracking";
-import { RouteKmStat, RouteKmProgress } from "@/components/routes/RouteKmStat";
+import { RouteKmProgress } from "@/components/routes/RouteKmStat";
 import { RouteExpensesButton } from "@/components/routes/RouteExpensesButton";
 import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
 
-import { Map as RouteIcon, Calendar, Sun, MapPin, Car, Eye, Filter, CheckCircle2, Clock, LayoutList, Pin, PinOff, History } from "lucide-react";
+import { Map as RouteIcon, Calendar, MapPin, Car, Eye, Filter, CheckCircle2, Clock, LayoutList, Pin, PinOff, History } from "lucide-react";
 import type { Route, RouteStop, ServiceOrder } from "@/lib/data";
 import { SuccessMark } from "@/components/motion/SuccessMark";
 
 type StopFilter = "todas" | "todo" | "pending" | "completed";
+
+// Botões secundários do cartão: dividem a linha no celular e ficam lado a lado nas telas maiores.
+const ACTION_FLEX = "flex-1 basis-0 md:flex-none md:basis-auto";
+const ACTION = `h-auto flex-col gap-1 px-1 py-2 text-xs font-semibold md:h-10 md:flex-row md:gap-2 md:px-4 md:text-sm ${ACTION_FLEX}`;
+
+function RouteFact({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: React.ReactNode }) {
+    return (
+        <div className="min-w-0 px-1.5">
+            <dt className="flex items-center justify-center gap-1 text-[11px] text-muted-foreground"><Icon className="h-3 w-3 shrink-0" aria-hidden /> {label}</dt>
+            <dd className="truncate text-[13px] font-bold">{value}</dd>
+        </div>
+    );
+}
 
 const RouteMap = dynamic(() => import("@/components/RouteMap"), { ssr: false });
 export default function RoutesPage() {
@@ -261,103 +274,69 @@ export default function RoutesPage() {
 
                 return (
                     <Card key={route.id} className="shadow-sm">
-                        <CardHeader className="bg-muted/30">
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div>
-                                    <CardTitle className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base leading-tight text-primary md:text-2xl">
-                                        <RouteIcon className="h-4 w-4 shrink-0 md:h-5 md:w-5" /> <span className="min-w-0 break-words">{route.name}</span> <RouteCodeTag route={route} className="shrink-0 whitespace-nowrap" />
-                                        {pinnedRouteId === route.id && <Pin className="w-4 h-4 text-primary fill-primary/20" />}
-                                        {isOwnRoute && <Badge className="text-[10px] px-1.5 py-0 font-bold">Sua rota</Badge>}
-                                    </CardTitle>
-                                    <CardDescription className="text-xs md:text-sm">
-                                        Técnico: <span className="font-medium text-foreground">{route.technicianName}</span>
-                                        {(route.driverName || "").trim() && !["—", "-", "a definir"].includes((route.driverName || "").trim().toLowerCase()) && (
-                                            <> · Auxiliar: <span className="font-medium text-foreground">{route.driverName}</span></>
-                                        )}
-                                    </CardDescription>
-                                </div>
-                                <div className="flex gap-2 flex-wrap items-center">
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className={`h-6 px-2 text-xs ${pinnedRouteId === route.id ? 'bg-primary/10 text-primary hover:bg-primary/20' : 'text-muted-foreground'}`}
-                                        onClick={() => setPinnedRouteId(pinnedRouteId === route.id ? null : route.id)}
-                                    >
-                                        {pinnedRouteId === route.id ? (
-                                            <><PinOff className="h-3 w-3 mr-1" /> Desfixar</>
-                                        ) : (
-                                            <><Pin className="h-3 w-3 mr-1" /> Fixar</>
-                                        )}
-                                    </Button>
-                                    <Badge variant="outline" className="gap-1 text-orange-600 border-orange-300 bg-orange-50 dark:bg-orange-900/20">
-                                        <Clock className="h-3 w-3" /> {pendingCount} pendentes
-                                    </Badge>
-                                    <Badge variant="outline" className="gap-1 text-green-600 border-green-300 bg-green-50 dark:bg-green-900/20">
-                                        <CheckCircle2 className="h-3 w-3" /> {doneCount} concluídas
-                                    </Badge>
+                        <CardHeader className="flex-row items-start gap-2 space-y-0 bg-muted/30 p-3 md:p-6">
+                            <div className="min-w-0 flex-1 space-y-1">
+                                <CardTitle className="flex items-start gap-2 text-base leading-tight text-primary md:text-2xl">
+                                    <RouteIcon className="mt-0.5 h-4 w-4 shrink-0 md:h-5 md:w-5" /> <span className="min-w-0 break-words">{route.name}</span>
+                                </CardTitle>
+                                <CardDescription className="text-xs md:text-sm">
+                                    Técnico: <span className="font-medium text-foreground">{route.technicianName}</span>
+                                    {(route.driverName || "").trim() && !["—", "-", "a definir"].includes((route.driverName || "").trim().toLowerCase()) && (
+                                        <> · Auxiliar: <span className="font-medium text-foreground">{route.driverName}</span></>
+                                    )}
+                                </CardDescription>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {isOwnRoute && <Badge className="text-[10px] px-1.5 py-0 font-bold">Sua rota</Badge>}
+                                    <RouteCodeTag route={route} className="shrink-0 whitespace-nowrap" />
                                 </div>
                             </div>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className={cn("h-9 w-9 shrink-0", pinnedRouteId === route.id ? "bg-primary/10 text-primary hover:bg-primary/20" : "text-muted-foreground")}
+                                onClick={() => setPinnedRouteId(pinnedRouteId === route.id ? null : route.id)}
+                                aria-pressed={pinnedRouteId === route.id}
+                                aria-label={pinnedRouteId === route.id ? "Desfixar rota" : "Fixar rota no topo"}
+                                title={pinnedRouteId === route.id ? "Desfixar rota" : "Fixar rota no topo"}
+                            >
+                                {pinnedRouteId === route.id ? <PinOff /> : <Pin />}
+                            </Button>
                         </CardHeader>
-                        <CardContent className="space-y-4 p-4 md:p-6">
-                            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 text-sm border-t border-b py-4">
-                                <div className="flex items-center gap-2">
-                                    <Calendar className="h-4 w-4 text-muted-foreground" />
-                                    <div>
-                                        <p className="text-xs text-muted-foreground">Saída</p>
-                                        <p className="font-semibold">{format(departure, 'dd/MM/yyyy')}</p>
-                                    </div>
+                        <CardContent className="space-y-3 p-3 md:p-6">
+                            <div className="space-y-2 rounded-lg border p-3">
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="min-w-0 text-sm text-muted-foreground">
+                                        <span className="text-2xl font-black tabular-nums text-foreground">{doneCount}</span> de {totalStops} concluídas
+                                    </p>
+                                    {pendingCount > 0 && (
+                                        <Badge variant="outline" className="shrink-0 gap-1 text-orange-600 border-orange-300 bg-orange-50 dark:bg-orange-900/20">
+                                            <Clock className="h-3 w-3" /> {pendingCount} pendentes
+                                        </Badge>
+                                    )}
                                 </div>
-                                <div className="flex items-center gap-2">
-                                    <Calendar className="h-4 w-4 text-muted-foreground" />
-                                    <div>
-                                        <p className="text-xs text-muted-foreground">Chegada</p>
-                                        <p className="font-semibold">{format(arrival, 'dd/MM/yyyy')}</p>
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <Sun className="h-4 w-4 text-muted-foreground" />
-                                    <div>
-                                        <p className="text-xs text-muted-foreground">Duração</p>
-                                        <p className="font-semibold">{duration} dia{duration !== 1 ? 's' : ''}</p>
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <MapPin className="h-4 w-4 text-muted-foreground" />
-                                    <div>
-                                        <p className="text-xs text-muted-foreground">Tipo</p>
-                                        <p className="font-semibold capitalize">{route.routeType}</p>
-                                    </div>
-                                </div>
-                                <RouteKmStat route={route} serviceOrders={serviceOrders} />
-                                {route.licensePlate && (
-                                    <div className="flex items-center gap-2">
-                                        <Car className="h-4 w-4 text-muted-foreground" />
-                                        <div>
-                                            <p className="text-xs text-muted-foreground">Placa</p>
-                                            <p className="font-semibold uppercase">{route.licensePlate}</p>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="space-y-2">
                                 <Progress value={progress} className="h-2" />
-                                <p className="text-xs text-muted-foreground text-right">{completedStopsCount} de {totalStops} paradas concluídas</p>
-                                {totalStops > 0 && completedStopsCount === totalStops && (
-                                    <div className="flex items-center gap-3 rounded-lg border border-success/30 bg-success/10 p-3">
-                                        <SuccessMark className="h-9 w-9" />
-                                        <p className="text-sm font-semibold">Todas as paradas atendidas. Bom trabalho!</p>
-                                    </div>
-                                )}
                                 <RouteKmProgress route={route} serviceOrders={serviceOrders} />
                             </div>
 
-                            <div className="grid grid-cols-3 gap-2 md:flex md:flex-wrap">
+                            {totalStops > 0 && completedStopsCount === totalStops && (
+                                <div className="flex items-center gap-3 rounded-lg border border-success/30 bg-success/10 p-3">
+                                    <SuccessMark className="h-9 w-9" />
+                                    <p className="text-sm font-semibold">Todas as paradas atendidas. Bom trabalho!</p>
+                                </div>
+                            )}
+
+                            <dl className="grid auto-cols-fr grid-flow-col divide-x rounded-lg border bg-muted/30 py-2 text-center">
+                                <RouteFact icon={Calendar} label={`${duration} dia${duration !== 1 ? "s" : ""}`} value={`${format(departure, "dd/MM")} – ${format(arrival, "dd/MM")}`} />
+                                <RouteFact icon={MapPin} label="Tipo" value={<span className="capitalize">{route.routeType}</span>} />
+                                {route.licensePlate && <RouteFact icon={Car} label="Placa" value={<span className="uppercase">{route.licensePlate}</span>} />}
+                            </dl>
+
+                            <div className="flex flex-wrap gap-2">
                             <Dialog>
                                 <DialogTrigger asChild>
-                                    <Button variant="outline" className={cn("h-auto flex-col gap-1 px-1 py-2.5 text-xs font-semibold md:h-10 md:flex-row md:gap-2 md:px-4 md:py-2 md:text-sm", "border-primary/30 bg-primary/5 text-primary hover:bg-primary/10")}>
+                                    <Button className="h-12 basis-full gap-2 text-sm font-bold md:h-10 md:basis-auto">
                                         <Eye className="h-5 w-5 md:h-4 md:w-4" />
-                                        <span className="md:hidden">Detalhes</span><span className="hidden md:inline">Ver Detalhes da Rota</span>
+                                        <span className="md:hidden">Ver detalhes</span><span className="hidden md:inline">Ver Detalhes da Rota</span>
                                     </Button>
                                 </DialogTrigger>
                                 <DialogContent className="w-[100vw] max-w-none md:max-w-6xl md:w-full max-h-[100dvh] rounded-none md:rounded-lg p-2 md:p-6 gap-2 md:gap-4 bg-muted md:bg-background">
@@ -403,7 +382,7 @@ export default function RoutesPage() {
                                             </div>
                                         ) : (
                                             <>
-                                                <div className="md:hidden space-y-2 py-1">
+                                                <div className="space-y-2 py-1 md:grid md:grid-cols-2 md:items-start md:gap-2 md:space-y-0 xl:hidden">
                                                     {filteredStops.map((stop, index) => (
                                                         <MobileRouteStopCard
                                                             key={index}
@@ -420,7 +399,7 @@ export default function RoutesPage() {
                                                         />
                                                     ))}
                                                 </div>
-                                                <div className="hidden md:block overflow-x-auto border rounded-md bg-card">
+                                                <div className="hidden overflow-x-auto rounded-md border bg-card xl:block">
                                                     <Table>
                                                         <TableHeader>
                                                             <TableRow className="bg-muted/50">
@@ -456,12 +435,12 @@ export default function RoutesPage() {
                                 </DialogContent>
                             </Dialog>
 
-                            {isOwnRoute && <RouteExpensesButton route={{ id: route.id, name: route.name }} />}
+                            {isOwnRoute && <RouteExpensesButton route={{ id: route.id, name: route.name }} className={ACTION_FLEX} />}
 
                             {allStops.length > 0 && (
                                 <Dialog>
                                     <DialogTrigger asChild>
-                                        <Button variant="outline" className="h-auto flex-col gap-1 px-1 py-2.5 text-xs font-semibold md:h-10 md:flex-row md:gap-2 md:px-4 md:py-2 md:text-sm">
+                                        <Button variant="outline" className={ACTION}>
                                             <MapPin className="h-5 w-5 md:h-4 md:w-4" />
                                             <span className="md:hidden">Mapa</span><span className="hidden md:inline">Ver Mapa</span>
                                         </Button>
@@ -493,7 +472,7 @@ export default function RoutesPage() {
                             {allStops.length > 0 && (
                                 <Dialog>
                                     <DialogTrigger asChild>
-                                        <Button variant="outline" className="h-auto flex-col gap-1 px-1 py-2.5 text-xs font-semibold md:h-10 md:flex-row md:gap-2 md:px-4 md:py-2 md:text-sm">
+                                        <Button variant="outline" className={ACTION}>
                                             <Clock className="h-5 w-5 md:h-4 md:w-4" />
                                             Previsão
                                         </Button>
@@ -518,7 +497,7 @@ export default function RoutesPage() {
                                         <Button
                                             variant="outline"
                                             className={cn(
-                                                "h-auto flex-col gap-1 px-1 py-2.5 text-xs font-semibold md:h-10 md:flex-row md:gap-2 md:px-4 md:py-2 md:text-sm", "col-span-3 flex-row gap-2 py-2.5 md:col-span-1",
+                                                "h-10 basis-full gap-2 text-xs font-semibold md:basis-auto md:text-sm",
                                                 areAllPartsTracked && "bg-green-100 border-green-300 text-green-800 hover:bg-green-200 dark:bg-green-900/50 dark:border-green-800 dark:text-green-300 dark:hover:bg-green-900/70"
                                             )}
                                         >

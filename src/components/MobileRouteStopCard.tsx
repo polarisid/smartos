@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { ChevronDown, MessageSquare, XCircle, Calendar, MapPin, History, Wrench, Copy } from "lucide-react";
+import { ChevronDown, MessageSquare, XCircle, Calendar, MapPin, History, Wrench, Copy, Package, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import type { ServiceOrder, RouteStop } from "@/lib/data";
@@ -43,6 +43,25 @@ function PartChip({ part, lent }: { part: RouteStop["parts"][number]; lent: stri
     return isLong
         ? <button type="button" aria-expanded={expanded} onClick={() => setExpanded(e => !e)} className={className}>{body}</button>
         : <div className={className}>{body}</div>;
+}
+
+const ACTION = "h-12 flex-col gap-0.5 px-1 text-[11px] font-bold";
+
+function InfoRow({ icon: Icon, label, children }: { icon: React.ElementType; label: string; children: React.ReactNode }) {
+    return (
+        <div className="flex gap-2">
+            <Icon className="mt-px h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0 flex-1"><span className="sr-only">{label}: </span>{children}</div>
+        </div>
+    );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+    return (
+        <span className="max-w-full rounded-md border bg-background/60 px-2 py-1 break-words">
+            <span className="font-bold uppercase text-muted-foreground">{label}</span> <span className="font-semibold">{value}</span>
+        </span>
+    );
 }
 
 export function MobileRouteStopCard({ 
@@ -197,22 +216,19 @@ export function MobileRouteStopCard({
                     </div>
                 </div>
                 
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm bg-background/60 p-2 rounded border border-border/40">
-                    <div className="min-w-0">
-                        <p className="text-[9px] uppercase font-bold text-muted-foreground">Local</p>
-                        <p className="text-[13px] font-bold leading-tight break-words">{cityLine || "—"}</p>
-                        {stop.neighborhood && <p className="text-xs font-semibold leading-tight break-words text-foreground/90">{stop.neighborhood}</p>}
-                    </div>
-                    <div className="min-w-0">
-                        <p className="text-[9px] uppercase font-bold text-muted-foreground">Produto</p>
-                        <p className="text-xs font-semibold leading-tight break-all">{stop.model}</p>
-                        {stop.consumerName && <p className="text-[11px] leading-tight break-words mt-1"><span className="font-bold text-[9px] uppercase text-muted-foreground">Cliente </span>{stop.consumerName}</p>}
-                    </div>
-                    {stop.addressDetails && (
-                        <p className="col-span-2 text-xs leading-snug break-words text-foreground/80 border-t border-border/40 pt-1"><span className="font-bold text-[9px] uppercase text-muted-foreground">Endereço </span>{stop.addressDetails}</p>
+                <div className="space-y-1.5 rounded-lg border border-border/40 bg-background/60 p-2 text-[13px] leading-tight">
+                    <InfoRow icon={MapPin} label="Local">
+                        <p className="font-bold break-words">{[cityLine, stop.neighborhood].filter(Boolean).join(' · ') || "—"}</p>
+                        {stop.addressDetails && <p className="mt-0.5 text-xs text-foreground/70 break-words">{stop.addressDetails}</p>}
+                    </InfoRow>
+                    {stop.consumerName && (
+                        <InfoRow icon={User} label="Cliente"><p className="font-semibold break-words">{stop.consumerName}</p></InfoRow>
+                    )}
+                    {stop.model && (
+                        <InfoRow icon={Package} label="Produto"><p className="font-mono text-xs font-semibold break-all">{stop.model}</p></InfoRow>
                     )}
                     {(stop.statusComment || stop.observations) && (
-                        <div className="col-span-2 rounded bg-amber-50 dark:bg-amber-900/10 border border-amber-200/70 dark:border-amber-900/40 px-2 py-1">
+                        <div className="rounded bg-amber-50 dark:bg-amber-900/10 border border-amber-200/70 dark:border-amber-900/40 px-2 py-1">
                             {stop.statusComment && <p className="text-[11px] leading-snug break-words"><span className="font-bold uppercase text-[9px] text-amber-800 dark:text-amber-400">Status ASC: </span>{stop.statusComment}</p>}
                             {stop.observations && <p className="text-[11px] leading-snug break-words mt-0.5"><span className="font-bold uppercase text-[9px] text-amber-800 dark:text-amber-400">Obs: </span>{stop.observations}</p>}
                         </div>
@@ -232,25 +248,31 @@ export function MobileRouteStopCard({
 
                 <OtherDeliveryNotice history={otherDelivery} parts={stop.parts || []} />
 
-                <div className="flex gap-2">
+                <div className="grid grid-cols-3 gap-2">
                     <Button
-                        size="sm"
                         variant="outline"
-                        className="flex-1 font-bold h-9 text-primary border-primary/30 bg-primary/5 hover:bg-primary/10"
+                        className={cn(ACTION, "text-primary border-primary/30 bg-primary/5 hover:bg-primary/10 hover:text-primary")}
                         onClick={() => router.push(`/?os=${encodeURIComponent(stop.serviceOrder)}`)}
                     >
-                        <Wrench className="mr-2 h-4 w-4" />
+                        <Wrench />
                         Lançar OS
                     </Button>
                     <Button
-                        size="sm"
-                        variant="default"
-                        className="flex-1 font-bold h-9 bg-primary"
+                        className={ACTION}
                         onClick={handleCopyVisitText}
                         title="Copia o texto de aviso de visita para enviar ao cliente"
                     >
-                        <MessageSquare className="mr-2 h-4 w-4" />
-                        Anúncio de visita
+                        <MessageSquare />
+                        Anúncio
+                    </Button>
+                    <Button
+                        variant="outline"
+                        className={cn(ACTION, "text-blue-600 border-blue-200 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100 hover:text-blue-700")}
+                        onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${addressQuery}`, '_blank')}
+                        title="Abrir no Google Maps"
+                    >
+                        <MapPin />
+                        Mapa
                     </Button>
                 </div>
 
@@ -263,11 +285,12 @@ export function MobileRouteStopCard({
 
                 <Collapsible>
                     <CollapsibleTrigger asChild>
-                        <Button variant="ghost" size="sm" className="w-full h-6 text-[10px] uppercase font-bold text-muted-foreground hover:bg-transparent rounded-none">
-                            <span className="flex items-center">Menu Expandido <ChevronDown className="h-3 w-3 ml-1 transition-transform [&[data-state=open]]:rotate-180" /></span>
+                        <Button variant="ghost" size="sm" className="group w-full h-8 gap-1 text-xs font-semibold text-muted-foreground">
+                            {showOsExtras ? "Contato, orçamento e detalhes" : "Mais detalhes"}
+                            <ChevronDown className="transition-transform group-data-[state=open]:rotate-180" />
                         </Button>
                     </CollapsibleTrigger>
-                    <CollapsibleContent className="pt-3 mt-1 border-t border-border/50 space-y-3">
+                    <CollapsibleContent className="pt-2 mt-1 border-t border-border/50 space-y-2">
                         {stop.isReallocated && (
                             <div className="rounded-md bg-amber-50 dark:bg-amber-955/10 border border-amber-200 dark:border-amber-900 p-2 text-xs">
                                 <p className="font-semibold text-amber-800 dark:text-amber-400">
@@ -275,12 +298,12 @@ export function MobileRouteStopCard({
                                 </p>
                             </div>
                         )}
-                        <div className="grid grid-cols-2 gap-3 text-xs">
-                            {stop.productType && <div className="col-span-2"><p className="font-bold text-[10px] uppercase text-muted-foreground mb-0.5">Descrição do produto:</p><p className="font-medium break-words">{stop.productType}</p></div>}
-                            {stop.zipCode && <div><p className="font-bold text-[10px] uppercase text-muted-foreground mb-0.5">CEP:</p><p className="font-mono font-medium">{stop.zipCode}</p></div>}
-                            {stop.tat && <div><p className="font-bold text-[10px] uppercase text-muted-foreground mb-0.5">TAT:</p><p className="font-medium">{stop.tat}</p></div>}
-                            {stop.requestDate && <div><p className="font-bold text-[10px] uppercase text-muted-foreground mb-0.5">Solicitada em:</p><p className="font-medium">{stop.requestDate}</p></div>}
-                            {stop.replacedPart && <div className="col-span-2"><p className="font-bold text-[10px] uppercase text-muted-foreground mb-0.5">Peça trocada:</p><p className="font-medium break-words">{stop.replacedPart}</p></div>}
+                        <div className="flex flex-wrap gap-1.5 text-[11px]">
+                            {stop.zipCode && <Fact label="CEP" value={stop.zipCode} />}
+                            {stop.tat && <Fact label="TAT" value={stop.tat} />}
+                            {stop.requestDate && <Fact label="Solicitada" value={stop.requestDate} />}
+                            {stop.replacedPart && <Fact label="Peça trocada" value={stop.replacedPart} />}
+                            {!showOsExtras && stop.productType && <Fact label="Produto" value={stop.productType} />}
                         </div>
                         {isPending && (
                             <div className="rounded-md bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-2 space-y-1">
@@ -341,18 +364,7 @@ export function MobileRouteStopCard({
                             </div>
                         )}
 
-                        {showOsExtras && <StopOsExtras stop={stop} />}
-
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            className="w-full font-bold h-9 text-blue-600 border-blue-200 bg-blue-50 dark:bg-blue-900/30 hover:bg-blue-100"
-                            onClick={() => window.open(`https://www.google.com/maps/search/?api=1&query=${addressQuery}`, '_blank')}
-                            title="Abrir no Google Maps"
-                        >
-                            <MapPin className="mr-2 h-4 w-4" />
-                            Ir no mapa
-                        </Button>
+                        {showOsExtras && <StopOsExtras stop={stop} visitTemplate={visitTemplate} />}
                     </CollapsibleContent>
                 </Collapsible>
             </div>

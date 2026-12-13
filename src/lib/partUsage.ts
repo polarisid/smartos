@@ -1,4 +1,5 @@
 import type { ServiceOrder } from "./data";
+import { defectivePartsText } from "./pendingReason";
 
 const norm = (s?: string) => (s || "").trim().toUpperCase();
 
@@ -103,7 +104,7 @@ export function partUsageInStop(
         if (os.serviceOrderNumber !== serviceOrderNumber || os.ignoreInRoute) continue;
         if (!(os.date.getTime() > routeCreatedAt.getTime())) continue;
         if (codesIn(os.replacedPart).includes(code)) used = true;
-        if (os.pendingReason?.includes("Peça nova com defeito") && norm(os.pendingReason).includes(code)) defective = true;
+        if (norm(defectivePartsText(os.pendingReason)).includes(code)) defective = true;
     }
     return { used, defective };
 }

@@ -197,7 +197,7 @@ export function RouteDetailsRow({
                                 </p>
                             </div>
                             <OtherDeliveryNotice history={otherDelivery} parts={stop.parts || []} />
-                            {showOsExtras && <StopOsExtras stop={stop} />}
+                            {showOsExtras && <StopOsExtras stop={stop} visitTemplate={visitTemplate} />}
                             {isPending && (
                                 <div className="rounded-md bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 p-2 space-y-1">
                                     <p className="font-semibold text-xs text-red-700 dark:text-red-400 mb-1">Registro do Técnico (Pendência):</p>

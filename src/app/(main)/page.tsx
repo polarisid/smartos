@@ -92,6 +92,7 @@ import { BorrowedPartsSection } from "@/components/BorrowedPartsSection";
 import { formatBorrowedPart, replacedPartTextLine, type BorrowedPart } from "@/lib/partUsage";
 import { Loader2 } from "lucide-react";
 import { SuccessMark } from "@/components/motion/SuccessMark";
+import { buildReorderReason, pendingLabel } from "@/lib/pendingReason";
 
 const ScannerDialog = dynamic(
   () => import('@/components/ScannerDialog').then(mod => mod.ScannerDialog),
@@ -118,6 +119,14 @@ const availableVariables: { key: keyof RouteStop | 'currentDate' | 'technicianNa
 
 
 
+/** O texto gravado em pending_reason, montado com o detalhe do motivo escolhido. */
+function pendingReasonOf(data: { pendingReason?: string; defectivePart?: string; reorderPart?: string; reorderDefective?: boolean; reorderExtra?: string; otherReason?: string }): string {
+  if (data.pendingReason === 'Peça nova com defeito' && data.defectivePart) return `Peça nova com defeito (${data.defectivePart})`;
+  if (data.pendingReason === 'Repedido') return buildReorderReason({ part: data.reorderPart, defective: data.reorderDefective, extra: data.reorderExtra });
+  if (data.pendingReason === 'Outro' && data.otherReason?.trim()) return `Outro (${data.otherReason.trim()})`;
+  return data.pendingReason || '';
+}
+
 const formSchema = z.object({
   technician: z.string().min(1, "Selecione um técnico."),
   serviceOrderNumber: z.string().min(1, "Insira o número da OS."),
@@ -141,6 +150,8 @@ const formSchema = z.object({
   otherReason: z.string().optional(),
   defectivePart: z.string().optional(),
   reorderPart: z.string().optional(),
+  reorderDefective: z.boolean().optional(),
+  reorderExtra: z.string().optional(),
   samsungLpSurveyPerformed: z.boolean().optional(),
   samsungLpSurveyRating: z.number().min(0).max(10).optional(),
   samsungLpSurveyNotDoneReason: z.string().optional(),
@@ -158,6 +169,13 @@ const formSchema = z.object({
         code: z.ZodIssueCode.custom,
         message: "Descreva qual foi o motivo.",
         path: ["otherReason"],
+      });
+    }
+    if (data.pendingReason === 'Repedido' && data.reorderDefective && !data.reorderPart) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Informe qual peça veio com defeito.",
+        path: ["reorderPart"],
       });
     }
     return; // SKIP ALL OTHER VALIDATIONS!
@@ -735,6 +753,8 @@ const { toast } = useToast();
       otherReason: "",
       defectivePart: "",
       reorderPart: "",
+      reorderDefective: false,
+      reorderExtra: "",
       samsungLpSurveyPerformed: true,
       samsungLpSurveyRating: undefined,
       samsungLpSurveyNotDoneReason: "",
@@ -759,7 +779,7 @@ const { toast } = useToast();
     } else if (currentStep === 2) {
       const isFinalized = form.getValues('isFinalized');
       if (!isFinalized) {
-          fieldsToValidate = ['pendingReason', 'otherReason'];
+          fieldsToValidate = ['pendingReason', 'otherReason', 'reorderPart'];
       } else {
           const routeParts = currentRouteStop?.parts || [];
           const unreviewed = routeParts.filter((p: { code: string }) => partsStatus[p.code] === null || partsStatus[p.code] === undefined);
@@ -1106,7 +1126,7 @@ const { toast } = useToast();
       `**Data: ${today} - ${data.equipmentType}**`,
       `**Ordem de Serviço: ${data.serviceOrderNumber}**`,
       `- **Técnico:** ${technicianName}`,
-      isPending ? `⚠️ **ATENDIMENTO NÃO FINALIZADO:** ${data.pendingReason}${data.pendingReason === 'Peça nova com defeito' && data.defectivePart ? ` (Peça: ${data.defectivePart})` : ''}${data.pendingReason === 'Repedido' && data.reorderPart ? ` (Peça: ${data.reorderPart})` : ''}${data.pendingReason === 'Outro' && data.otherReason?.trim() ? ` (${data.otherReason.trim()})` : ''} ⚠️` : '',
+      isPending ? `⚠️ **ATENDIMENTO NÃO FINALIZADO:** ${pendingLabel(pendingReasonOf(data))} ⚠️` : '',
       (!isPending && serviceDetails) ? `- **Atendimento:** ${serviceDetails}` : '',
     ];
 
@@ -1188,13 +1208,7 @@ const { toast } = useToast();
             collectionType: data.collectionType as any,
             cleaningPerformed: data.cleaningPerformed || false,
             isFinalized: data.isFinalized !== undefined ? data.isFinalized : true,
-            pendingReason: (data.pendingReason === 'Peça nova com defeito' && data.defectivePart)
-                ? `Peça nova com defeito (${data.defectivePart})`
-                : (data.pendingReason === 'Repedido' && data.reorderPart)
-                    ? `Repedido (${data.reorderPart})`
-                    : (data.pendingReason === 'Outro' && data.otherReason?.trim())
-                        ? `Outro (${data.otherReason.trim()})`
-                        : (data.pendingReason || ''),
+            pendingReason: pendingReasonOf(data),
         };
 
         await serviceOrderService.create(newServiceOrder as Omit<ServiceOrder, 'id'>);
@@ -1261,6 +1275,8 @@ const { toast } = useToast();
       otherReason: "",
         defectivePart: "",
         reorderPart: "",
+        reorderDefective: false,
+        reorderExtra: "",
         samsungLpSurveyPerformed: true,
         samsungLpSurveyRating: undefined,
         samsungLpSurveyNotDoneReason: "",
@@ -1513,9 +1529,10 @@ const { toast } = useToast();
                                                                 <FormItem className="animate-in fade-in slide-in-from-top-2">
                                                                     <FormLabel className="text-red-600 dark:text-red-400">Qual peça repedir?</FormLabel>
                                                                     {routeParts.length > 0 ? (
-                                                                        <Select onValueChange={field.onChange} value={field.value}>
+                                                                        <Select onValueChange={(v) => field.onChange(v === "nenhuma" ? "" : v)} value={field.value}>
                                                                             <FormControl><SelectTrigger className="border-red-200 bg-red-50 dark:border-red-900/50 dark:bg-red-950/20"><SelectValue placeholder="Selecione a peça..." /></SelectTrigger></FormControl>
                                                                             <SelectContent>
+                                                                                <SelectItem value="nenhuma">Nenhuma desta lista</SelectItem>
                                                                                 {routeParts.map((p: { code: string; description?: string }) => (
                                                                                     <SelectItem key={p.code} value={p.code}>
                                                                                         {p.code}{p.description ? ` — ${p.description}` : ''}
@@ -1531,6 +1548,26 @@ const { toast } = useToast();
                                                                     <FormMessage />
                                                                 </FormItem>
                                                             )}/>
+                                                        )}
+                                                        {!form.watch('isFinalized') && form.watch('pendingReason') === 'Repedido' && (
+                                                            <div className="space-y-3 animate-in fade-in slide-in-from-top-2">
+                                                                <FormField control={form.control} name="reorderDefective" render={({ field }) => (
+                                                                    <FormItem>
+                                                                        <label className="flex cursor-pointer items-center gap-3 rounded-md border border-red-200 bg-background p-3 text-sm font-semibold dark:border-red-900/50">
+                                                                            <Checkbox checked={!!field.value} onCheckedChange={(c) => field.onChange(c === true)} />
+                                                                            Essa peça veio nova com defeito
+                                                                        </label>
+                                                                    </FormItem>
+                                                                )}/>
+                                                                <FormField control={form.control} name="reorderExtra" render={({ field }) => (
+                                                                    <FormItem>
+                                                                        <FormLabel>Precisa de outra peça? Descreva</FormLabel>
+                                                                        <FormControl>
+                                                                            <Textarea rows={2} placeholder="Ex.: duto de secagem" {...field} value={field.value || ''} />
+                                                                        </FormControl>
+                                                                    </FormItem>
+                                                                )}/>
+                                                            </div>
                                                         )}
                                                     </div>
 

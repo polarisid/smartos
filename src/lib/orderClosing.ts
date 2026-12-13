@@ -1,6 +1,7 @@
 import { format } from "date-fns";
 import type { CodeItem, Route, RoutePart, RouteStop, ServiceOrder } from "@/lib/data";
 import { borrowedFromOrder, replacedPartTextLine } from "@/lib/partUsage";
+import { defectivePartsText, pendingLabel } from "@/lib/pendingReason";
 
 // Encerramento de ordens: junta, para cada OS lançada, as peças (com o rastreio da rota) e o texto do técnico.
 
@@ -98,7 +99,7 @@ export function closingPartsForOrder(order: ServiceOrder, stopsBySO: Map<string,
 
     const parsed = parseReplacedParts(order.replacedPart);
     const used = new Map(parsed.filter(p => !p.fromOrder).map(p => [p.code, p.quantity]));
-    const defectiveText = norm(order.pendingReason).includes("PEÇA NOVA COM DEFEITO") ? norm(order.pendingReason) : "";
+    const defectiveText = norm(defectivePartsText(order.pendingReason));
 
     const tracking = new Map<string, string>();
     for (const c of candidates) {
@@ -172,13 +173,6 @@ export function splitLpSurvey(observations?: string): { observations: string; lp
         ? `- **Pesquisa de Satisfação LP:** Realizada${rating !== undefined ? ` (Nota: ${rating}/10)` : ""}`
         : `- **Pesquisa de Satisfação LP:** Não realizada${reason ? ` — ${reason}` : ""}${rating !== undefined ? ` (Nota possível do cliente: ${rating}/10)` : ""}`;
     return { observations: raw.replace(LP_NOTE, "").trim(), lpLine };
-}
-
-/** Pendência gravada como "Peça nova com defeito (X)" é mostrada no texto como "... (Peça: X)". */
-function pendingLabel(pendingReason?: string): string {
-    const r = (pendingReason || "").trim();
-    const m = r.match(/^(Peça nova com defeito|Repedido) \((.+)\)$/);
-    return m ? `${m[1]} (Peça: ${m[2]})` : r;
 }
 
 /**

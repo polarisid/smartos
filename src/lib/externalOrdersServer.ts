@@ -61,6 +61,19 @@ export async function fetchPhonesByOs(table: string, osNumbers: string[]): Promi
     return out;
 }
 
+/** "Defect Detail Description" da OS (coluna defect_description). Null = a OS não está lá ou o campo está vazio. */
+export async function fetchDefectByOs(table: string, osNumber: string): Promise<string | null> {
+    const { data, error } = await other().from(table).select("id, defect_description, removido_em").eq("service_order_no", osNumber);
+    if (error) throw error;
+    // Mesma regra do telefone: a linha ainda aberta vale mais que o histórico.
+    const rows = [...(data || [])].sort((a: any, b: any) => Number(!!a.removido_em) - Number(!!b.removido_em) || Number(b.id) - Number(a.id));
+    for (const r of rows as any[]) {
+        const text = String(r.defect_description ?? "").trim();
+        if (text) return text;
+    }
+    return null;
+}
+
 /** Como o telefone sai nas respostas: lista formatada e o primeiro (ou o texto original, se não deu para entender). */
 export function phoneFields(p?: ExternalPhone): { telefone: string | null; telefones: string[] } {
     if (!p) return { telefone: null, telefones: [] };

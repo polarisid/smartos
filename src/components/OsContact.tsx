@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * Telefone do cliente da OS (vem do outro sistema) com os botões Ligar e WhatsApp.
  * Só consulta quando a pessoa toca em "Ver telefone"; o que já foi consultado fica guardado e abre sem internet.
  */
-export function OsContact({ serviceOrder, className }: { serviceOrder: string; className?: string }) {
+export function OsContact({ serviceOrder, message, className }: { serviceOrder: string; /** Texto que já vai escrito na conversa do WhatsApp. */ message?: string; className?: string }) {
   const { activeUnidadeId, appUser } = useAuth();
   const [requested, setRequested] = useState(false);
   const os = String(serviceOrder || "").trim();
@@ -31,8 +31,8 @@ export function OsContact({ serviceOrder, className }: { serviceOrder: string; c
   if (!requested) {
     return (
       <div className={className}>
-        <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => setRequested(true)}>
-          <Phone className="mr-1.5 h-3.5 w-3.5" /> Ver telefone
+        <Button type="button" variant="outline" className="h-11 w-full font-semibold" onClick={() => setRequested(true)}>
+          <Phone /> Ver telefone do cliente
         </Button>
       </div>
     );
@@ -65,12 +65,12 @@ export function OsContact({ serviceOrder, className }: { serviceOrder: string; c
   return (
     <div className={cn("space-y-1.5", className)}>
       {phones.map(p => (
-        <div key={p} className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-semibold">{formatPhone(p)}</span>
-          <Button asChild size="sm" variant="outline" className="h-8 text-xs"><a href={telHref(p)}><Phone className="mr-1.5 h-3.5 w-3.5" /> Ligar</a></Button>
+        <div key={p} className="flex items-center gap-2 rounded-lg border bg-card p-1.5 pl-3">
+          <span className="min-w-0 flex-1 truncate font-mono text-sm font-bold">{formatPhone(p)}</span>
+          <Button asChild className="h-10 shrink-0 bg-emerald-600 px-4 text-white hover:bg-emerald-700"><a href={telHref(p)}><Phone /> Ligar</a></Button>
           {isMobile(p) && (
-            <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-              <a href={whatsappHref(p)} target="_blank" rel="noopener noreferrer"><MessageCircle className="mr-1.5 h-3.5 w-3.5" /> WhatsApp</a>
+            <Button asChild variant="outline" className="h-10 w-10 shrink-0 p-0 text-emerald-700 xl:w-auto xl:px-3 dark:text-emerald-400">
+              <a href={whatsappHref(p, message)} target="_blank" rel="noopener noreferrer" aria-label={message ? "WhatsApp com o anúncio de visita" : "WhatsApp"} title={message ? "WhatsApp com o anúncio de visita" : "WhatsApp"}><MessageCircle /><span className="hidden xl:inline">WhatsApp</span></a>
             </Button>
           )}
         </div>

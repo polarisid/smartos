@@ -31,6 +31,15 @@ export const externalOrderService = {
     return phones;
   },
 
+  /** Descrição do defeito da OS no outro sistema (null quando não há). unidadeId só é necessário para o master. */
+  async getDefect(osNumber: string, unidadeId?: string | null): Promise<string | null> {
+    const { defect } = await call<{ defect: string | null }>("/api/external-orders/defect", {
+      method: "POST",
+      body: JSON.stringify({ osNumber, ...(unidadeId ? { unidadeId } : {}) }),
+    });
+    return defect;
+  },
+
   /** OS abertas no outro sistema (admin/master). Com withStops, vem também a parada pronta de cada OS (para montar rota). */
   async getOpenOrders(unidadeId?: string | null, opts?: { withStops?: boolean }): Promise<{ orders: OpenOrder[]; stops?: Record<string, RouteStop>; /** Resultado de guardar os telefones na cópia local (null = falhou). */ cache?: { saved: number; closed: number } | null; fetchedAt: string }> {
     const q = new URLSearchParams();

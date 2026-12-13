@@ -51,29 +51,15 @@ export function useRouteKm(route: Route, serviceOrders: ServiceOrder[]) {
 
 const fmtKm = (km: number) => Math.round(km).toLocaleString("pt-BR");
 
-export function RouteKmStat({ route, serviceOrders }: { route: Route; serviceOrders: ServiceOrder[] }) {
-    const { totalKm, isLoading } = useRouteKm(route, serviceOrders);
-    return (
-        <div className="flex items-center gap-2">
-            <RouteLine className="h-4 w-4 text-muted-foreground" />
-            <div>
-                <p className="text-xs text-muted-foreground">Distância</p>
-                <p className="font-semibold" title="Km total estimado: saída, paradas e chegada">
-                    {totalKm !== null && totalKm > 0 ? `${fmtKm(totalKm)} km` : isLoading ? "Calculando…" : "—"}
-                </p>
-            </div>
-        </div>
-    );
-}
-
 export function RouteKmProgress({ route, serviceOrders }: { route: Route; serviceOrders: ServiceOrder[] }) {
-    const { totalKm, traveledKm } = useRouteKm(route, serviceOrders);
-    if (totalKm === null || totalKm <= 0) return null;
+    const { totalKm, traveledKm, isLoading } = useRouteKm(route, serviceOrders);
+    if (totalKm === null || totalKm <= 0) return isLoading ? <p className="text-xs text-muted-foreground">Calculando a distância…</p> : null;
     const pct = Math.min(100, (traveledKm / totalKm) * 100);
     return (
-        <div className="space-y-2 pt-1">
-            <Progress value={pct} className="h-2 [&>div]:bg-sky-500" />
-            <p className="text-xs text-muted-foreground text-right">{fmtKm(traveledKm)} de {fmtKm(totalKm)} km percorridos</p>
+        <div className="flex items-center gap-2" title="Km percorridos do total estimado: saída, paradas e chegada">
+            <RouteLine className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+            <Progress value={pct} className="h-1.5 flex-1 [&>div]:bg-sky-500" />
+            <p className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtKm(traveledKm)} de {fmtKm(totalKm)} km</p>
         </div>
     );
 }

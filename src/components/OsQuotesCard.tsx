@@ -3,22 +3,23 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Receipt } from "lucide-react";
+import { Package, Receipt, Wrench } from "lucide-react";
 import { quoteService } from "@/services/supabase/quoteService";
 import { QUOTE_STATUS_LABEL, roundMoney, type QuoteStatus } from "@/lib/quotes";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+// O estado do orçamento pinta o cabeçalho: dá para ver de longe se pode executar.
 const STATUS_STYLE: Record<QuoteStatus, string> = {
-  pendente: "bg-amber-100 text-amber-800 border-amber-200",
-  aprovado: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  reprovado: "bg-red-100 text-red-800 border-red-200",
+  pendente: "border-l-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
+  aprovado: "border-l-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200",
+  reprovado: "border-l-red-500 bg-red-50 text-red-900 dark:bg-red-950/40 dark:text-red-200",
 };
 
 const STATUS_HINT: Record<QuoteStatus, string> = {
-  pendente: "Aguardando a decisão do cliente.",
-  aprovado: "Cliente aprovou: pode executar o que está no orçamento.",
-  reprovado: "Cliente não aprovou.",
+  pendente: "aguardando o cliente",
+  aprovado: "pode executar",
+  reprovado: "o cliente não aprovou",
 };
 
 /**
@@ -47,35 +48,34 @@ export function OsQuotesCard({ osNumber }: { osNumber: string }) {
   return (
     <div className="space-y-2">
       {quotes.map(quote => (
-        <div key={quote.id} className="rounded-lg border bg-card/60 p-3 text-sm space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Receipt className="h-4 w-4 text-primary" />
-            <span className="font-semibold">Orçamento do SmartOS</span>
-            <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[quote.status]}`}>{QUOTE_STATUS_LABEL[quote.status]}</span>
-            <span className="ml-auto text-xs text-muted-foreground">{format(quote.createdAt, "dd/MM/yyyy")}</span>
+        <div key={quote.id} className="overflow-hidden rounded-lg border bg-card text-sm">
+          <div className={`flex items-center gap-2 border-l-4 px-3 py-2 ${STATUS_STYLE[quote.status]}`}>
+            <Receipt className="h-5 w-5 shrink-0" />
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="font-bold">Orçamento {QUOTE_STATUS_LABEL[quote.status].toLowerCase()}</p>
+              <p className="text-[11px] opacity-80">{format(quote.createdAt, "dd/MM")} · {STATUS_HINT[quote.status]}</p>
+            </div>
+            <p className="shrink-0 text-lg font-black tabular-nums">{brl(quote.totalAmount)}</p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {STATUS_HINT[quote.status]}
-            {quote.status === "reprovado" && quote.rejectReason ? ` Motivo: ${quote.rejectReason}` : ""}
-          </p>
           {quote.items.length > 0 && (
-            <ul className="divide-y rounded-md border bg-background/60">
-              {quote.items.map((item, i) => (
-                <li key={i} className="flex items-start justify-between gap-3 px-2.5 py-1.5">
-                  <span className="min-w-0">
-                    {item.code && <span className="font-mono text-xs text-muted-foreground mr-1.5">{item.code}</span>}
-                    <span className="break-words">{item.description}</span>
-                    <span className="text-xs text-muted-foreground"> · {item.kind === "peca" ? "peça" : "serviço"}{item.quantity !== 1 ? ` × ${item.quantity}` : ""}</span>
-                  </span>
-                  <span className="shrink-0 tabular-nums">{brl(roundMoney(item.value * item.quantity))}</span>
-                </li>
-              ))}
+            <ul className="divide-y">
+              {quote.items.map((item, i) => {
+                const Icon = item.kind === "peca" ? Package : Wrench;
+                return (
+                  <li key={i} className="flex items-center gap-2 px-3 py-1.5 leading-tight">
+                    <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-label={item.kind === "peca" ? "Peça" : "Serviço"} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-[13px] font-medium">{item.description}{item.quantity !== 1 ? ` × ${item.quantity}` : ""}</span>
+                      {item.code && <span className="block font-mono text-[11px] text-muted-foreground">{item.code}</span>}
+                    </span>
+                    <span className="shrink-0 text-[13px] tabular-nums">{brl(roundMoney(item.value * item.quantity))}</span>
+                  </li>
+                );
+              })}
             </ul>
           )}
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <span className="text-muted-foreground">{quote.discount > 0 ? `Desconto: ${brl(quote.discount)}` : ""}</span>
-            <span className="font-semibold">Total: {brl(quote.totalAmount)}</span>
-          </div>
+          {quote.discount > 0 && <p className="border-t px-3 py-1 text-right text-xs text-muted-foreground">Desconto aplicado: − {brl(quote.discount)}</p>}
+          {quote.status === "reprovado" && quote.rejectReason && <p className="border-t px-3 py-1.5 text-xs">Motivo: {quote.rejectReason}</p>}
         </div>
       ))}
     </div>

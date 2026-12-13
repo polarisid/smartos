@@ -34,6 +34,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { activeStops, withoutReallocated } from "@/lib/routeStops";
 import { useRouteOrders } from "@/hooks/useRouteOrders";
 import { orderNumbersOf } from "@/lib/orderScope";
+import { defectivePartsText } from "@/lib/pendingReason";
 
 // jsPDF e xlsx são pesados: só baixam quando o usuário gera o PDF / a planilha.
 async function loadJsPdf() {
@@ -491,12 +492,12 @@ function PartsSummary({ routes, serviceOrders }: { routes: Route[], serviceOrder
                 if (
                     routeStopOSNumbers.has(os.serviceOrderNumber) &&
                     !os.ignoreInRoute &&
-                    os.pendingReason?.includes('Peça nova com defeito') &&
+                    defectivePartsText(os.pendingReason) &&
                     createdAtDate &&
                     isAfter(os.date, createdAtDate)
                 ) {
                     Object.keys(plannedParts).forEach(code => {
-                        if (os.pendingReason!.includes(code)) {
+                        if (defectivePartsText(os.pendingReason).includes(code)) {
                             if (!defectiveParts[code]) defectiveParts[code] = { osNumbers: [] };
                             if (!defectiveParts[code].osNumbers.includes(os.serviceOrderNumber)) {
                                 defectiveParts[code].osNumbers.push(os.serviceOrderNumber);

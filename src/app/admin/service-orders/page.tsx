@@ -45,6 +45,8 @@ import { useTechnicians } from "@/hooks/queries";
 import { useAuth } from "@/context/AuthContext";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { peekSearch, useSearchHandoff } from "@/lib/searchHandoff";
+import { buildReorderReason, parseReorderReason } from "@/lib/pendingReason";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const PAGE_SIZE = 20;
 
@@ -68,6 +70,8 @@ const formSchema = z.object({
   isFinalized: z.boolean().optional(),
   pendingKind: z.string().optional(),
   pendingDetail: z.string().optional(),
+  pendingDefective: z.boolean().optional(),
+  pendingExtra: z.string().optional(),
 });
 type FormValues = z.infer<typeof formSchema>;
 
@@ -80,9 +84,11 @@ const PENDING_KINDS: Array<{ value: string; label: string; detailLabel?: string;
 ];
 
 // "Repedido (BN44-1)" -> { kind: "Repedido", detail: "BN44-1" }. Texto que não segue o padrão vira "Outro" com o texto todo.
-function parsePendingReason(raw?: string): { kind: string; detail: string } {
+function parsePendingReason(raw?: string): { kind: string; detail: string; defective?: boolean; extra?: string } {
   const text = (raw || "").trim();
   if (!text) return { kind: "", detail: "" };
+  const reorder = parseReorderReason(text);
+  if (reorder) return { kind: "Repedido", detail: reorder.part, defective: reorder.defective, extra: reorder.extra };
   for (const k of PENDING_KINDS) {
     if (text === k.value) return { kind: k.value, detail: "" };
     if (text.startsWith(k.value + " (") && text.endsWith(")")) return { kind: k.value, detail: text.slice(k.value.length + 2, -1).trim() };
@@ -90,8 +96,9 @@ function parsePendingReason(raw?: string): { kind: string; detail: string } {
   return { kind: "Outro", detail: text };
 }
 
-function buildPendingReason(kind: string, detail?: string): string {
+function buildPendingReason(kind: string, detail?: string, defective?: boolean, extra?: string): string {
   const d = (detail || "").trim();
+  if (kind === "Repedido") return buildReorderReason({ part: d, defective, extra });
   return d && PENDING_KINDS.find(k => k.value === kind)?.detailLabel ? `${kind} (${d})` : kind;
 }
 
@@ -375,6 +382,8 @@ export default function ServiceOrdersPage() {
       isFinalized: order.isFinalized !== false,
       pendingKind: parsePendingReason(order.pendingReason).kind,
       pendingDetail: parsePendingReason(order.pendingReason).detail,
+      pendingDefective: !!parsePendingReason(order.pendingReason).defective,
+      pendingExtra: parsePendingReason(order.pendingReason).extra || "",
     });
     setIsFormDialogOpen(true);
   };
@@ -406,7 +415,7 @@ export default function ServiceOrdersPage() {
 
   const handleSave = async (data: FormValues) => {
     if (!selectedOrder) return;
-    const { isFinalized: finalizedValue, pendingKind, pendingDetail, ...fields } = data;
+    const { isFinalized: finalizedValue, pendingKind, pendingDetail, pendingDefective, pendingExtra, ...fields } = data;
     const finalized = finalizedValue !== false;
     if (!finalized && !pendingKind) {
       toast({ variant: "destructive", title: "Informe o motivo da pendência." });
@@ -414,6 +423,10 @@ export default function ServiceOrdersPage() {
     }
     if (!finalized && pendingKind === "Outro" && !(pendingDetail || "").trim()) {
       toast({ variant: "destructive", title: "Descreva o motivo da pendência." });
+      return;
+    }
+    if (!finalized && pendingKind === "Repedido" && pendingDefective && !(pendingDetail || "").trim()) {
+      toast({ variant: "destructive", title: "Informe qual peça veio com defeito." });
       return;
     }
     setIsSubmitting(true);
@@ -425,7 +438,7 @@ export default function ServiceOrdersPage() {
       const updatedData: Partial<ServiceOrder> = {
         ...fields,
         isFinalized: finalized,
-        pendingReason: finalized ? "" : buildPendingReason(pendingKind || "", pendingDetail),
+        pendingReason: finalized ? "" : buildPendingReason(pendingKind || "", pendingDetail, pendingDefective, pendingExtra),
         equipmentType: data.equipmentType as "TV/AV" | "DA",
         serviceType: data.serviceType as any,
         samsungBudgetValue: data.samsungBudgetValue ? parseFloat(data.samsungBudgetValue) : 0,
@@ -834,6 +847,18 @@ export default function ServiceOrdersPage() {
                       <Label>{PENDING_KINDS.find(k => k.value === form.watch('pendingKind'))?.detailLabel}</Label>
                       <Input placeholder={PENDING_KINDS.find(k => k.value === form.watch('pendingKind'))?.detailPlaceholder} {...form.register('pendingDetail')} />
                     </div>
+                  )}
+                  {form.watch('pendingKind') === 'Repedido' && (
+                    <>
+                      <label className="flex cursor-pointer items-center gap-2 text-sm">
+                        <Checkbox checked={!!form.watch('pendingDefective')} onCheckedChange={(c) => form.setValue('pendingDefective', c === true)} />
+                        Essa peça veio nova com defeito
+                      </label>
+                      <div className="space-y-2">
+                        <Label>Outra peça</Label>
+                        <Input placeholder="Ex.: duto de secagem" {...form.register('pendingExtra')} />
+                      </div>
+                    </>
                   )}
                 </div>
               )}
