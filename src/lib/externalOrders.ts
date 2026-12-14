@@ -51,6 +51,18 @@ export function whatsappHref(national: string, message?: string): string {
 /** Celular tem 9 depois do DDD (11 dígitos). */
 export const isMobile = (national: string): boolean => national.length === 11 && national[2] === "9";
 
+/** Um celular digitado à mão (com ou sem máscara e 55). Inválido, fixo ou mais de um número = null. */
+export function parseMobile(raw?: string | null): string | null {
+    const phones = parsePhones(raw);
+    return phones.length === 1 && isMobile(phones[0]) ? phones[0] : null;
+}
+
+/** Junta o celular adicionado à mão aos números do outro sistema, sem repetir. */
+export function withManualPhone<T extends { phones: string[]; raw: string | null }>(found: T | undefined, manual: string) {
+    const phones = found?.phones ?? [];
+    return { ...found, raw: found?.raw ?? null, phones: phones.includes(manual) ? phones : [...phones, manual], manual };
+}
+
 export type OpenOrder = {
     os: string;
     status?: string;

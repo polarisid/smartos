@@ -212,3 +212,14 @@ test("ordenar por coluna: números, textos, vazios no fim e ciclo do clique", ()
     assert.equal(lib.nextSort({ key: "x", dir: "desc" }, "x"), null);
     assert.deepEqual(lib.nextSort({ key: "x", dir: "desc" }, "y"), { key: "y", dir: "asc" });
 });
+
+test("celular digitado à mão: só um celular válido, somado aos da base", () => {
+    assert.equal(lib.parseMobile("(79) 99999-0000"), "79999990000");
+    assert.equal(lib.parseMobile("+55 79 99999-0000"), "79999990000");
+    for (const bad of ["", null, "99999-0000", "(79) 3333-0000", "79 99999-0000 / 79 98888-1111", "abc"]) assert.equal(lib.parseMobile(bad), null);
+    assert.deepEqual(lib.withManualPhone(undefined, "79999990000"), { raw: null, phones: ["79999990000"], manual: "79999990000" });
+    const fixo = { phones: ["7933330000"], raw: "79 3333-0000", status: "Aberta" };
+    assert.deepEqual(lib.withManualPhone(fixo, "79999990000").phones, ["7933330000", "79999990000"]);
+    assert.deepEqual(lib.withManualPhone({ phones: ["79999990000"], raw: "x" }, "79999990000").phones, ["79999990000"]);
+    assert.deepEqual(fixo.phones, ["7933330000"]);
+});

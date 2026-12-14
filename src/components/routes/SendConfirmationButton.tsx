@@ -15,6 +15,7 @@ import { CHATWOOT_TEMPLATE_NAME, buildConfirmationMessage, chatwootTemplateValue
 import { chatwootService } from "@/services/chatwootService";
 import { ExternalOrderError, externalOrderService } from "@/services/externalOrderService";
 import { cn } from "@/lib/utils";
+import { ManualPhoneForm } from "./ManualPhoneForm";
 import { VisitChat } from "./VisitChat";
 
 /**
@@ -206,6 +207,9 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
 
         <section className="space-y-2 rounded-md border p-2.5">
           <h3 className="text-sm font-semibold">Pelo Chatwoot</h3>
+          {phoneQuery.isSuccess && (mobiles.length === 0 || data?.manual) && (
+            <ManualPhoneForm os={os} unidadeId={activeUnidadeId} current={data?.manual ?? null} />
+          )}
           {direct.isLoading ? (
             <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Verificando o envio direto...</p>
           ) : direct.data?.configured ? (
@@ -285,7 +289,7 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
             </p>
           ) : mobiles.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              Sem celular cadastrado para esta OS{phones.length ? ` (só ${phones.map(formatPhone).join(", ")})` : data?.telefone ? ` (cadastro: ${data.telefone})` : ""}. Você pode copiar a mensagem.
+              Sem celular cadastrado para esta OS{phones.length ? ` (só ${phones.map(formatPhone).join(", ")})` : data?.telefone ? ` (cadastro: ${data.telefone})` : ""}. Adicione o número acima ou copie a mensagem.
             </p>
           ) : (
             mobiles.map(p => canSend ? (

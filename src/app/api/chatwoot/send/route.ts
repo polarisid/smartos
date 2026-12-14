@@ -51,7 +51,8 @@ export async function GET(req: NextRequest) {
 }
 
 // POST { serviceOrder, phone, date, period, customerName?, unidadeId? }  (unidadeId só vale para master)
-// Envia o modelo de agendamento. O celular precisa ser um dos cadastrados na OS: não manda para número avulso.
+// Envia o modelo de agendamento. O celular precisa estar cadastrado na OS (do outro sistema ou adicionado à mão por
+// admin/master): não manda para número avulso vindo da tela.
 export async function POST(req: NextRequest) {
   try {
     const auth = await authenticate(req, ROLES);

@@ -27,10 +27,10 @@ export async function POST(req: NextRequest) {
 
     // Cópia local primeiro (rápido); o que falta vem do outro sistema e já fica guardado.
     const found = await getPhonesCached(auth.admin, unidadeId, table, numbers);
-    const result: Record<string, { telefone: string | null; telefones: string[]; status?: string }> = {};
+    const result: Record<string, { telefone: string | null; telefones: string[]; status?: string; manual: string | null }> = {};
     for (const n of numbers) {
       const p = found.get(n);
-      result[n] = { ...phoneFields(p), status: p?.status };
+      result[n] = { ...phoneFields(p), status: p?.status, manual: p?.manual ?? null };
     }
     return NextResponse.json({ phones: result });
   } catch (error) {

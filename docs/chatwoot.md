@@ -62,6 +62,12 @@ Cada caixa precisa ter o modelo de agendamento aprovado, e o usuário do token p
 
 Acrescente `CHATWOOT_TEST_PHONE=` com o seu celular (DDD + número); para mais de um, separe por vírgula. Pela API de campanhas o teste vai para todos; pelo Chatwoot direto, só para o primeiro. Enquanto ele estiver preenchido, todo envio vai para esse número e a parada não é marcada. Apague a linha para valer de verdade.
 
+## Número que não está na base
+
+Quando a OS não tem celular (ou só tem fixo), a janela de confirmação mostra **Adicionar o celular do cliente** para admin e master. O número fica salvo para aquela OS na unidade e passa a valer em todo o SmartOS (Ver telefone, Confirmar todos, envio). Dá para **Trocar** ou **Remover** na mesma janela. Ele não vai para o outro sistema e é apagado depois de 180 dias.
+
+Precisa da migration `57_os_manual_phones.sql` no Supabase.
+
 ## Variáveis do modelo
 
 | Modelo | Valor enviado |
@@ -98,7 +104,7 @@ O endereço precisa ser o do SmartOS publicado: o Chatwoot não alcança o `loca
 
 ## Limites
 
-- Só `admin` e `master` enviam, e só para celular cadastrado na OS.
+- Só `admin` e `master` enviam, e só para celular cadastrado na OS (da base ou adicionado à mão).
 - Endereço, conta e token são um só para o app; a caixa é por unidade. O nome do modelo também é um só.
 - "Enviada" quer dizer que o Chatwoot aceitou. Falha de entrega do WhatsApp aparece na conversa, lá.
 

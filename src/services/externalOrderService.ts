@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 import type { OpenOrder } from "@/lib/externalOrders";
 import type { RouteStop } from "@/lib/data";
 
-export type OsPhone = { telefone: string | null; telefones: string[]; status?: string };
+export type OsPhone = { telefone: string | null; telefones: string[]; status?: string; manual?: string | null };
 
 /** Erro de uma chamada às rotas /api/external-orders (o código diz se a integração está desligada ou a unidade sem vínculo). */
 export class ExternalOrderError extends Error {
@@ -38,6 +38,14 @@ export const externalOrderService = {
       body: JSON.stringify({ osNumber, ...(unidadeId ? { unidadeId } : {}) }),
     });
     return defect;
+  },
+
+  /** Adiciona (ou remove, com phone null) o celular de uma OS sem número na base. Só admin/master. */
+  async setManualPhone(serviceOrder: string, phone: string | null, unidadeId?: string | null): Promise<void> {
+    await call("/api/external-orders/phones/manual", {
+      method: "POST",
+      body: JSON.stringify({ serviceOrder, phone, ...(unidadeId ? { unidadeId } : {}) }),
+    });
   },
 
   /** OS abertas no outro sistema (admin/master). Com withStops, vem também a parada pronta de cada OS (para montar rota). */

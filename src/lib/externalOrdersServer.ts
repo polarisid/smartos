@@ -3,7 +3,7 @@
 // O código só faz SELECT, em colunas fixas, na tabela da assistência da unidade (unidades.asc_code).
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { formatPhone, gspnParts, gspnRowToStop, isContactFresh, osToClose, parsePhones, serviceTypeFilter, type OpenOrder } from "./externalOrders";
+import { formatPhone, gspnParts, gspnRowToStop, isContactFresh, osToClose, parsePhones, serviceTypeFilter, withManualPhone, type OpenOrder } from "./externalOrders";
 import type { RouteStop } from "./data";
 import { noStoreFetch } from "./noStoreFetch";
 
@@ -36,7 +36,7 @@ export async function tableForUnidade(smartos: SupabaseClient, unidadeId: string
     return tableForAsc(data?.asc_code);
 }
 
-export type ExternalPhone = { phones: string[]; raw: string | null; status?: string; closed?: boolean };
+export type ExternalPhone = { phones: string[]; raw: string | null; status?: string; closed?: boolean; /** Celular adicionado à mão (já está em phones). */ manual?: string };
 
 /** Telefone (e situação) de cada número de OS informado. Números que não existem lá ficam fora do resultado. */
 export async function fetchPhonesByOs(table: string, osNumbers: string[]): Promise<Map<string, ExternalPhone>> {
@@ -200,7 +200,32 @@ export async function getPhonesCached(smartos: SupabaseClient, unidadeId: string
         live.forEach((phone, os) => { result.set(os, phone); toSave.push({ os, phone, open: !phone.closed }); });
         if (cacheOk && toSave.length > 0) await writeCache(smartos, unidadeId, toSave).catch(e => console.error("Falha ao guardar telefones:", e));
     }
+    await addManualPhones(smartos, unidadeId, wanted, result);
     return result;
+}
+
+/** Acrescenta os celulares adicionados à mão (os_manual_phones). Falha aqui não esconde os do outro sistema. */
+async function addManualPhones(smartos: SupabaseClient, unidadeId: string, osNumbers: string[], result: Map<string, ExternalPhone>): Promise<void> {
+    for (const part of chunk(osNumbers, 100)) {
+        const { data, error } = await smartos.from("os_manual_phones").select("os_number, phone").eq("unidade_id", unidadeId).in("os_number", part);
+        if (error) {
+            console.error("os_manual_phones indisponível (migration 57):", error.message);
+            return;
+        }
+        for (const r of (data || []) as any[]) {
+            const os = String(r.os_number);
+            result.set(os, withManualPhone(result.get(os), String(r.phone)));
+        }
+    }
+}
+
+/** Grava (ou remove, com phone null) o celular adicionado à mão numa OS. */
+export async function saveManualPhone(smartos: SupabaseClient, unidadeId: string, os: string, phone: string | null, userId: string): Promise<void> {
+    const table = smartos.from("os_manual_phones");
+    const { error } = phone
+        ? await table.upsert({ unidade_id: unidadeId, os_number: os, phone, added_by: userId, added_at: new Date().toISOString() }, { onConflict: "unidade_id,os_number" })
+        : await table.delete().eq("unidade_id", unidadeId).eq("os_number", os);
+    if (error) throw error;
 }
 
 /** Guarda as OS abertas lidas do outro sistema e marca como fechadas as que estavam abertas na cópia e sumiram de lá. */
