@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { Fragment, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
@@ -26,7 +26,7 @@ import { useRoutePresence } from "@/hooks/useRoutePresence";
 import { mergeStops, mergeRouteFields, sameValue } from "@/lib/routeMerge";
 import { driverService } from "@/services/supabase/driverService";
 import { useToast } from "@/hooks/use-toast";
-import { useTechnicians, useActiveRoutes, useDraftRoutes } from "@/hooks/queries";
+import { useTechnicians, useActiveRoutes, useDraftRoutes, useRouteSearch } from "@/hooks/queries";
 import { buildOpenRouteIndex } from "@/lib/duplicateOrders";
 import { useAuth } from "@/context/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -64,7 +64,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import React from "react";
 import { Progress } from "@/components/ui/progress";
 import { triggerWebhook } from "@/lib/webhook";
-import { dropStaleReallocated, putStopBack, reallocationTargets, stopVisitDay, wasReallocatedInto } from "@/lib/routeStops";
+import { dropStaleReallocated, putStopBack, matchStopsByOrder, reallocationTargets, stopVisitDay, wasReallocatedInto } from "@/lib/routeStops";
 import { SendConfirmationButton } from "@/components/routes/SendConfirmationButton";
 import { BulkConfirmationButton } from "@/components/routes/BulkConfirmationButton";
 import { cycleMessageStatus, markMessageSent, messageStatusOf } from "@/lib/routeConfirmation";
@@ -76,7 +76,7 @@ import { deliveryOutcome, osSinceMs } from "@/lib/deliveryHistory";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { LoadingSteps, ROUTE_OPTIMIZE_STEPS } from "@/components/motion/LoadingSteps";
 import { useRouteOrders } from "@/hooks/useRouteOrders";
-import { orderNumbersOf } from "@/lib/orderScope";
+import { mergeOrders, orderNumbersOf } from "@/lib/orderScope";
 import { serviceOrderService } from "@/services/supabase/serviceOrderService";
 import { useOpenedOnce } from "@/hooks/useOpenedOnce";
 import { WindowLoading } from "@/components/WindowLoading";
@@ -2763,6 +2763,8 @@ export default function RoutesPage() {
     }, [selectedRoute]);
 
     const INACTIVE_PAGE_SIZE = 10;
+    /** Máximo de resultados de rotas antigas na busca (termo curto casa com o histórico inteiro). */
+    const OLD_RESULTS_LIMIT = 30;
 
     const toRoute = (d: any, data: any): Route => ({
         ...data,
@@ -2867,27 +2869,63 @@ export default function RoutesPage() {
         return d ? "Saída da rota: " + brDay(d) : "Rota sem data de saída";
     };
 
+    // Rotas antigas e inativas (fora das listas da tela): o banco procura no histórico inteiro, a partir de 4 caracteres.
+    const historyTerm = isRouteSearchOpen ? routeSearchTerm.trim() : "";
+    const history = useRouteSearch(historyTerm);
+    const searchingHistory = historyTerm.length >= 4 && !history.data && !history.isError;
+
+    const stopMatches = useMemo(
+        () => matchStopsByOrder(listedRoutes, history.data || [], routeSearchTerm),
+        [routeSearchTerm, listedRoutes, history.data]
+    );
+    // As OS lançadas das paradas antigas não estão entre as que a tela já carregou.
+    const oldNumbers = useMemo(() => orderNumbersOf([{ stops: stopMatches.old.slice(0, OLD_RESULTS_LIMIT).map(m => m.stop) }]), [stopMatches]);
+    const oldOrders = useRouteOrders(oldNumbers);
+
     const routeSearchResults = useMemo(() => {
-        const term = routeSearchTerm.trim();
-        if (!term) return [];
-        const results: { route: Route; stop: RouteStop; status: 'completed' | 'pending' | 'todo' }[] = [];
-        listedRoutes.forEach(route => {
-            (route.stops || []).forEach(stop => {
-                if (!stop.serviceOrder?.includes(term)) return;
-                const relatedOsList = route.createdAt
-                    ? serviceOrders.filter(os => os.serviceOrderNumber === stop.serviceOrder && !os.ignoreInRoute && isAfter(os.date, route.createdAt as Date))
-                    : [];
-                const lastOs = relatedOsList.length > 0
-                    ? [...relatedOsList].sort((a, b) => b.date.getTime() - a.date.getTime())[0]
-                    : null;
-                const status: 'completed' | 'pending' | 'todo' = lastOs
-                    ? (lastOs.isFinalized === false ? 'pending' : 'completed')
+        if (stopMatches.open.length + stopMatches.old.length === 0) return [];
+        const orders = mergeOrders(serviceOrders, oldOrders.data);
+        const withStatus = ({ route, stop }: { route: Route; stop: RouteStop }, old: boolean) => {
+            const relatedOsList = route.createdAt
+                ? orders.filter(os => os.serviceOrderNumber === stop.serviceOrder && !os.ignoreInRoute && isAfter(os.date, route.createdAt as Date))
+                : [];
+            // Enquanto as OS antigas carregam, não mostra status (apareceria "A fazer" numa OS já concluída).
+            const status: 'completed' | 'pending' | 'todo' | null = old && (oldOrders.isUpdating || oldOrders.isError)
+                ? null
+                : relatedOsList.length > 0
+                    ? (relatedOsList[0].isFinalized === false ? 'pending' : 'completed') // a lista vem da mais recente
                     : 'todo';
-                results.push({ route, stop, status });
-            });
-        });
-        return results;
-    }, [routeSearchTerm, listedRoutes, serviceOrders]);
+            return { route, stop, status, old };
+        };
+        return [
+            ...stopMatches.open.map(m => withStatus(m, false)),
+            ...stopMatches.old.slice(0, OLD_RESULTS_LIMIT).map(m => withStatus(m, true)),
+        ];
+    }, [stopMatches, serviceOrders, oldOrders.data, oldOrders.isUpdating, oldOrders.isError]);
+
+    // Rota antiga achada pelo código ou nome: a lista leve (sem paradas) acha, e a rota é buscada ao abrir.
+    const { data: routeNames = [] } = useQuery({
+        queryKey: ["route-names-search", appUser?.uid, activeUnidadeId],
+        queryFn: () => routeService.getNames(activeUnidadeId),
+        enabled: isRouteSearchOpen && routeSearchTerm.trim().length >= 3 && !!appUser?.uid,
+        staleTime: 60 * 1000,
+    });
+    const oldRouteNameMatches = useMemo(() => {
+        const term = routeSearchTerm.trim();
+        if (term.length < 3) return [];
+        const listed = new Set(listedRoutes.map(r => r.id));
+        return routeNames.filter(r => !listed.has(r.id) && (matchesRouteCode(term, r) || (r.name || "").toLowerCase().includes(term.toLowerCase())));
+    }, [routeSearchTerm, listedRoutes, routeNames]);
+    const handleViewOldRoute = async (id: string) => {
+        try {
+            const route = await routeService.getById(id);
+            if (!route) { toast({ variant: "destructive", title: "Rota não encontrada" }); return; }
+            setIsRouteSearchOpen(false);
+            handleOpenViewDialog(route);
+        } catch {
+            toast({ variant: "destructive", title: "Erro", description: "Não foi possível abrir a rota." });
+        }
+    };
 
     // Digitou o código (ou parte do nome) de uma rota no "Buscar": mostra a própria rota além das OS encontradas.
     const routeSearchRoutes = useMemo(() => {
@@ -2915,8 +2953,8 @@ export default function RoutesPage() {
     }, [deliveryRoutesForSearch]);
     // OS que chegou numa rota por realocação vale pelos dias da rota atual (as datas antigas vêm junto com ela).
     const reallocatedInto = useMemo(
-        () => reallocationTargets([...listedRoutes, ...deliveryRoutesForSearch]),
-        [listedRoutes, deliveryRoutesForSearch]
+        () => reallocationTargets([...listedRoutes, ...(history.data || []), ...deliveryRoutesForSearch]),
+        [listedRoutes, history.data, deliveryRoutesForSearch]
     );
     const deliverySearchMatches = useMemo(() => {
         const term = routeSearchTerm.trim();
@@ -3466,7 +3504,7 @@ ${rowsXml}  </Table>
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2"><Search className="h-4 w-4" /> Buscar OS em Rota</DialogTitle>
                         <DialogDescription>
-                            Digite o número (ou parte dele) de uma OS para achar em qual rota ela está, ou o código da rota (RT-…){!showOnlyActive ? "" : " (entre as rotas ativas)"}.
+                            Digite o número (ou parte dele) de uma OS para achar em qual rota ela está, ou o código da rota (RT-…). Inclui as rotas antigas e inativas.
                         </DialogDescription>
                     </DialogHeader>
                     <Input
@@ -3518,15 +3556,28 @@ ${rowsXml}  </Table>
                         )}
                         {routeSearchTerm.trim() === "" ? (
                             <p className="text-sm text-muted-foreground text-center py-6">Digite um número de OS para buscar.</p>
-                        ) : routeSearchResults.length === 0 && routeSearchRoutes.length === 0 && deliverySearchMatches.length === 0 ? (
-                            <p className="text-sm text-muted-foreground text-center py-6">Nenhuma OS ou rota encontrada nas rotas listadas.</p>
+                        ) : routeSearchResults.length === 0 && routeSearchRoutes.length === 0 && deliverySearchMatches.length === 0 && oldRouteNameMatches.length === 0 ? (
+                            searchingHistory ? null : (
+                                <p className="text-sm text-muted-foreground text-center py-6">
+                                    {history.isError ? "Nada nas rotas abertas, e não foi possível consultar as antigas."
+                                        : routeSearchTerm.trim().length < 4 ? "Nada nas rotas abertas. Digite ao menos 4 caracteres para procurar nas antigas."
+                                        : "Nenhuma OS ou rota encontrada, nem nas rotas antigas e inativas."}
+                                </p>
+                            )
                         ) : (
-                            routeSearchResults.map(({ route, stop, status }, i) => (
-                                <div key={`${route.id}-${stop.serviceOrder}-${i}`} className="flex items-center justify-between gap-3 rounded-lg border p-2.5">
+                            routeSearchResults.map(({ route, stop, status, old }, i) => (
+                                <Fragment key={`${route.id}-${stop.serviceOrder}-${i}`}>
+                                {old && !routeSearchResults[i - 1]?.old && (
+                                    <p className="pt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Rotas antigas e inativas</p>
+                                )}
+                                <div className={cn("flex items-center justify-between gap-3 rounded-lg border p-2.5", old && "border-dashed")}>
                                     <div className="min-w-0">
                                         <p className="font-mono font-bold text-sm flex items-center gap-1.5">
                                             {stop.serviceOrder}
-                                            <Badge
+                                            {old && (
+                                                <Badge variant="outline" className="px-1.5 py-0 text-[9px] text-muted-foreground">{route.isCanceled ? "Rota cancelada" : "Rota inativa"}</Badge>
+                                            )}
+                                            {status && <Badge
                                                 variant="outline"
                                                 className={cn(
                                                     "text-[9px] px-1.5 py-0",
@@ -3536,7 +3587,7 @@ ${rowsXml}  </Table>
                                                 )}
                                             >
                                                 {status === 'completed' ? "Concluída" : status === 'pending' ? "Pendência" : "A fazer"}
-                                            </Badge>
+                                            </Badge>}
                                             {stop.isReallocated && (
                                                 <Badge variant="outline" className="border-amber-300 bg-amber-50 px-1.5 py-0 text-[9px] text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-400">Realocada</Badge>
                                             )}
@@ -3577,7 +3628,32 @@ ${rowsXml}  </Table>
                                         </Button>
                                     </div>
                                 </div>
+                                </Fragment>
                             ))
+                        )}
+                        {stopMatches.old.length > OLD_RESULTS_LIMIT && (
+                            <p className="text-center text-xs text-muted-foreground">Mais {stopMatches.old.length - OLD_RESULTS_LIMIT} em rotas antigas. Digite mais números para afinar.</p>
+                        )}
+                        {oldRouteNameMatches.length > 0 && (
+                            <div className="space-y-1.5">
+                                <p className="pt-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Rotas antigas com esse nome ou código</p>
+                                {oldRouteNameMatches.slice(0, 10).map(r => (
+                                    <div key={"old-" + r.id} className="flex items-center justify-between gap-3 rounded-lg border border-dashed p-2.5">
+                                        <div className="min-w-0">
+                                            <p className="truncate text-sm font-semibold">{r.name}</p>
+                                            <p className="text-xs text-muted-foreground">Inativa · criada em {brDay(r.createdAt as Date)}</p>
+                                            <div className="mt-0.5"><RouteCodeTag route={r} /></div>
+                                        </div>
+                                        <Button size="sm" variant="outline" className="shrink-0" onClick={() => handleViewOldRoute(r.id)}>
+                                            <Eye className="mr-1.5 h-3.5 w-3.5" /> Ver rota
+                                        </Button>
+                                    </div>
+                                ))}
+                                {oldRouteNameMatches.length > 10 && <p className="text-center text-xs text-muted-foreground">Mais {oldRouteNameMatches.length - 10}. Digite mais para afinar.</p>}
+                            </div>
+                        )}
+                        {searchingHistory && (
+                            <p className="flex items-center justify-center gap-2 py-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Procurando nas rotas antigas...</p>
                         )}
                     </div>
                 </DialogContent>

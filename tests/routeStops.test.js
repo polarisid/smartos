@@ -96,3 +96,15 @@ test("marca de realocada antiga some quando a OS já está ativa na rota", () =>
     const out = dropStaleReallocated([{ serviceOrder: "1", isReallocated: true }, { serviceOrder: "2", isReallocated: true }, { serviceOrder: "1" }]);
     assert.deepEqual(out, [{ serviceOrder: "2", isReallocated: true }, { serviceOrder: "1" }]);
 });
+
+test("busca de OS: separa rotas abertas das antigas, sem repetir", () => {
+    const { matchStopsByOrder } = loadTs("src/lib/routeStops.ts");
+    const stop = os => ({ serviceOrder: os });
+    const ativa = { id: "a", isActive: true, createdAt: new Date("2026-12-01"), stops: [stop("4177198197"), stop("999")] };
+    const velha = { id: "v", isActive: false, createdAt: new Date("2026-05-01"), stops: [stop("4177198197")] };
+    const media = { id: "m", isActive: false, createdAt: new Date("2026-09-01"), stops: [stop("4177198197")] };
+    const found = matchStopsByOrder([ativa], [velha, { ...ativa }, media], " 4177198197 ");
+    assert.deepEqual(found.open.map(m => m.route.id), ["a"]);
+    assert.deepEqual(found.old.map(m => m.route.id), ["m", "v"]);
+    assert.deepEqual(matchStopsByOrder([ativa], [velha], ""), { open: [], old: [] });
+});

@@ -115,3 +115,26 @@ export function stopVisitDay(
     const own = [stop.plannedDay, visit].find(d => !!d && d >= first && d <= last);
     return own || first;
 }
+
+/**
+ * Paradas cujo número de OS contém o termo, separadas entre rotas abertas (ativas e rascunhos) e antigas/inativas
+ * (da mais nova para a mais antiga). `history` é o que veio da busca no banco: rota já presente em `listed` não repete.
+ */
+export function matchStopsByOrder<
+    R extends { id: string; isActive?: boolean; isDraft?: boolean; createdAt?: Date | string; stops?: { serviceOrder?: string }[] },
+>(listed: R[], history: R[], term: string) {
+    type Match = { route: R; stop: NonNullable<R["stops"]>[number] };
+    const open: Match[] = [];
+    const old: Match[] = [];
+    const wanted = term.trim();
+    if (!wanted) return { open, old };
+    const known = new Set(listed.map(r => r.id));
+    for (const route of [...listed, ...history.filter(r => !known.has(r.id))]) {
+        for (const stop of route.stops || []) {
+            if (stop.serviceOrder?.includes(wanted)) (route.isActive || route.isDraft ? open : old).push({ route, stop });
+        }
+    }
+    const created = (r: R) => (r.createdAt ? new Date(r.createdAt).getTime() : 0);
+    old.sort((a, b) => created(b.route) - created(a.route));
+    return { open, old };
+}
