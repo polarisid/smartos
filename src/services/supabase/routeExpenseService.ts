@@ -13,6 +13,8 @@ export type NewRouteExpense = {
   createdByName?: string;
   /** Fotos (já comprimidas) e/ou PDFs do comprovante. Pelo menos um: o lançamento sem comprovante não é criado. */
   receipts: File[];
+  /** Chaves de NFC-e lidas no QR Code das fotos (migration 59). */
+  receiptNfce?: Array<{ key: string; url?: string }>;
 };
 
 const fromRow = (r: any): RouteExpense => ({
@@ -24,6 +26,7 @@ const fromRow = (r: any): RouteExpense => ({
   date: String(r.expense_date).slice(0, 10),
   description: r.description ?? undefined,
   receiptPaths: receiptPathsOf(r.receipt_paths, r.receipt_path),
+  receiptNfce: Array.isArray(r.receipt_nfce) && r.receipt_nfce.length ? r.receipt_nfce.filter((n: any) => n?.key) : undefined,
   createdBy: r.created_by ?? undefined,
   createdByName: r.created_by_name ?? undefined,
   createdAt: new Date(r.created_at),
@@ -93,6 +96,8 @@ export const routeExpenseService = {
         receipt_path: uploaded[0],
         // a coluna da lista (migração 34) só é usada quando há mais de um arquivo: com um só, tudo segue como antes
         ...(uploaded.length > 1 ? { receipt_paths: uploaded } : {}),
+        // Migration 59: só vai quando algum QR Code foi lido.
+        ...(input.receiptNfce?.length ? { receipt_nfce: input.receiptNfce } : {}),
         created_by_name: input.createdByName || null,
         ...(unidadeId ? { unidade_id: unidadeId } : {}),
       } as any)

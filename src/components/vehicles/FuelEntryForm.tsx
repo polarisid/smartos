@@ -19,6 +19,7 @@ import { flushVehicleQueue, saveFuel } from "@/lib/offlineVehicleQueue";
 import { fuelCheckService } from "@/services/fuelCheckService";
 import { vehicleService } from "@/services/supabase/vehicleService";
 import { OdometerField, useOdometerAi } from "@/components/vehicles/OdometerField";
+import { NfceStatus, useNfceReader } from "@/components/NfceStatus";
 
 const DRAFT = "draft";
 
@@ -95,6 +96,8 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
   const [saving, setSaving] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
   const [lateJustification, setLateJustification] = useState("");
+  // Chave da NFC-e lida no QR Code do cupom (na foto original, antes de reduzir e carimbar).
+  const nfce = useNfceReader();
 
   // Vazio de propósito: o km vem do painel (a IA lê na foto de antes e preenche), não do último registro.
   const lastKnown = vehicle.currentOdometerKm;
@@ -130,6 +133,7 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
     const t = photoTime(file.lastModified);
     if (t.problem === "antiga") return fail("Foto antiga", `Essa foto é de ${stampTime(t.takenAt)}. Tire a foto agora, pela câmera.`);
     if (t.problem === "futuro") return fail("Data do celular errada", "Acerte a data e a hora do celular e tire a foto de novo.");
+    if (kind === "cupom") nfce.readPhoto(file);
     try {
       const blob = await stampPhoto(file, [stampTime(t.takenAt), `${PHOTO_STAMP[kind]} · ${vehicle.plate}`, ...(userName ? [userName] : [])]);
       setPhotos(p => ({ ...p, [kind]: { blob, takenAt: t.takenAt.toISOString() } }));
@@ -178,12 +182,14 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
         vehicleId: vehicle.id, fuelDate: format(new Date(), "yyyy-MM-dd"), odometerKm: odo, liters: lit,
         totalValue: val, fuelType: fuelType || undefined, fullTank, station: station.trim() || undefined,
         createdByName: userName, routeId, justification: justification.trim() || undefined,
+        ...(nfce.ref ? { receiptNfce: nfce.ref } : {}),
         photoTimes: Object.fromEntries(Object.entries(photos).map(([k, p]) => [k, p!.takenAt])) as FuelPhotoTimes,
         ...(loc.ok ? { latitude: loc.place.latitude, longitude: loc.place.longitude, locationAccuracyM: loc.place.accuracyM } : {}),
       };
       const r = await saveFuel(data, unidadeId, { panel: photos.painel!.blob, panelAfter: photos.painel_depois!.blob, receipt: photos.cupom!.blob });
       setOdometer(""); setLiters(""); setValue(""); setStation(""); setJustification("");
       setPhotos({});
+      nfce.reset();
       odoAi.reset();
       if (!loc.ok) toast({ variant: "destructive", title: "Salvo sem localização", description: PLACE_FAIL_MESSAGE[loc.reason] });
       if (r.queued) {
@@ -253,8 +259,9 @@ export function FuelEntryForm({ vehicle, routeId, unidadeId, userName, enabled }
           <div className="grid grid-cols-2 gap-3">
             <PhotoField id="fuel-panel" label="1. Painel antes" hint="Antes de abastecer: hodômetro e marcador de combustível" photo={photos.painel} onPick={f => pickPhoto(f, "painel")} />
             <PhotoField id="fuel-panel-after" label="2. Painel depois" hint="Depois de abastecer: marcador subiu" photo={photos.painel_depois} onPick={f => pickPhoto(f, "painel_depois")} />
-            <PhotoField id="fuel-receipt" label="3. Cupom ou nota fiscal" hint="Inteiro e nítido" photo={photos.cupom} onPick={f => pickPhoto(f, "cupom")} />
+            <PhotoField id="fuel-receipt" label="3. Cupom ou nota fiscal" hint="Inteiro e nítido, com o QR Code" photo={photos.cupom} onPick={f => pickPhoto(f, "cupom")} />
           </div>
+          <NfceStatus read={nfce.read} />
           <OdometerField
             ref={odoRef} id="fodo" label="Hodômetro" value={odometer} onChange={setOdometer} ai={odoAi.ai}
             missing={odo === undefined && !!photos.painel && !!photos.painel_depois && !!photos.cupom}

@@ -83,6 +83,7 @@ const fuelLogFromDb = (row: any): VehicleFuelLog => ({
   panelPath: row.panel_path ?? undefined,
   panelAfterPath: row.panel_after_path ?? undefined,
   receiptPath: row.receipt_path ?? undefined,
+  receiptNfce: row.receipt_nfce?.key ? row.receipt_nfce : undefined,
   photoTimes: row.photo_times ?? undefined,
   justification: row.justification ?? undefined,
   aiReading: row.ai_reading ?? undefined,
@@ -239,6 +240,8 @@ export const vehicleService = {
         ...(data.receiptPath ? { receipt_path: data.receiptPath } : {}),
         // Colunas da migration 54: só vão quando há valor (lançamento antigo da fila continua subindo sem elas).
         ...(data.panelAfterPath ? { panel_after_path: data.panelAfterPath } : {}),
+        // Migration 59: só vai quando o QR Code do cupom foi lido.
+        ...(data.receiptNfce?.key ? { receipt_nfce: data.receiptNfce } : {}),
         ...(data.photoTimes && Object.keys(data.photoTimes).length ? { photo_times: data.photoTimes } : {}),
         ...(data.justification ? { justification: data.justification } : {}),
         ...(unidadeId ? { unidade_id: unidadeId } : {}),

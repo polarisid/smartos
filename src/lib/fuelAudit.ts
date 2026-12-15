@@ -4,6 +4,7 @@
 
 import type { FuelAiReading, Vehicle, VehicleFuelLog, VehicleFuelType } from "./data";
 import { computeFuelStats, type FuelLogStats } from "./vehicleFuel";
+import { describeAccessKey, findAccessKey, keyMonthDiffers } from "./nfceKey";
 
 export type FuelFlag = { code: string; severity: "alta" | "media"; message: string };
 
@@ -175,7 +176,15 @@ export function auditFuelLogs(logs: VehicleFuelLog[], vehicles: Map<string, Vehi
     }
 
     // Repetições: a ressalva fica no lançamento mais novo.
-    const doc = log.aiReading?.receipt?.documentKey;
+    // Chave da nota: a do QR Code (lida no celular) vale mais; senão a que a IA leu (44 dígitos válidos viram a
+    // chave limpa, para casar com a do QR de outro lançamento; número de cupom fica como veio).
+    const aiDoc = log.aiReading?.receipt?.documentKey;
+    const aiKey = findAccessKey(aiDoc);
+    const qrKey = log.receiptNfce?.key;
+    if (qrKey && aiKey && aiKey !== qrKey) add("chave_diferente", "alta", "O QR Code do cupom e a chave impressa nele são de notas diferentes");
+    const noteKey = qrKey ?? aiKey;
+    if (noteKey && keyMonthDiffers(noteKey, log.fuelDate)) add("nota_outro_mes", "media", `A nota é de outro mês (${describeAccessKey(noteKey)})`);
+    const doc = noteKey ?? aiDoc;
     if (doc) {
       if (seenDocs.has(doc)) add("cupom_repetido", "alta", "Este cupom já foi usado em outro abastecimento");
       seenDocs.add(doc);

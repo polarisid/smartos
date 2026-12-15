@@ -18,6 +18,8 @@ import { cn } from "@/lib/utils";
 import { configService } from "@/services/supabase/configService";
 import { routeExpenseService, isPdfFile, MAX_RECEIPT_PDF_BYTES } from "@/services/supabase/routeExpenseService";
 import { ReceiptViewer } from "@/components/routes/ReceiptViewer";
+import { NfceStatus, type NfceRead } from "@/components/NfceStatus";
+import { readNfceFromPhoto } from "@/lib/qrDecode";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const todayKey = () => format(new Date(), "yyyy-MM-dd");
@@ -66,6 +68,8 @@ export function RouteExpensesButton({ route, className }: { route: { id: string;
   const [date, setDate] = useState(todayKey());
   const [description, setDescription] = useState("");
   const [receipts, setReceipts] = useState<File[]>([]);
+  // QR Code de cada foto do comprovante (lido na foto original, antes de reduzir). PDF não entra.
+  const [nfceReads, setNfceReads] = useState<Map<File, NfceRead>>(new Map());
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [viewPaths, setViewPaths] = useState<string[] | null>(null);
@@ -97,7 +101,11 @@ export function RouteExpensesButton({ route, className }: { route: { id: string;
   const amount = parseMoney(amountText);
   const needsDescription = cleanText(category).toLowerCase() === "outros";
 
-  const reset = () => { setAmountText(""); setDescription(""); setReceipts([]); setDate(todayKey()); };
+  const reset = () => { setAmountText(""); setDescription(""); setReceipts([]); setNfceReads(new Map()); setDate(todayKey()); };
+
+  const setNfceRead = (file: File, read: NfceRead) => setNfceReads(prev => new Map(prev).set(file, read));
+  const photoReads = receipts.filter(f => !isPdfFile(f)).map(f => nfceReads.get(f)).filter((r): r is NfceRead => !!r);
+  const nfceRefs = [...new Map(photoReads.flatMap(r => (r.state === "ok" ? [[r.ref.key, r.ref] as const] : []))).values()];
 
   // Aceita vários de uma vez (galeria) ou um por vez (câmera). Respeita o máximo de arquivos por gasto.
   const onPickFiles = async (picked: FileList | File[] | null | undefined) => {
@@ -122,12 +130,15 @@ export function RouteExpensesButton({ route, className }: { route: { id: string;
           continue;
         }
         try {
+          const qr = readNfceFromPhoto(file).catch(() => null);
           const { file: compressed, unreadable } = await compressImageIfNeeded(file);
           if (unreadable) {
             toast({ variant: "destructive", title: "Não foi possível ler esta foto", description: "Tire a foto de novo ou escolha outra (fotos HEIC podem não abrir: use JPG)." });
             continue;
           }
           ready.push(compressed);
+          setNfceRead(compressed, { state: "lendo" });
+          void qr.then(ref => setNfceRead(compressed, ref ? { state: "ok", ref } : { state: "nao" }));
         } catch (e) {
           console.error(e);
           toast({ variant: "destructive", title: "Não foi possível ler esta foto", description: "Tire a foto de novo." });
@@ -156,6 +167,7 @@ export function RouteExpensesButton({ route, className }: { route: { id: string;
         description: cleanLines(description) || undefined,
         createdByName: appUser?.name,
         receipts,
+        receiptNfce: nfceRefs.length ? nfceRefs : undefined,
       }, unidadeId);
       await queryClient.invalidateQueries({ queryKey: ["route-expenses"] });
       toast({ title: "Gasto lançado", description: `${category} · ${brl(amount)}` });
@@ -250,6 +262,9 @@ export function RouteExpensesButton({ route, className }: { route: { id: string;
                     ))}
                   </div>
                 )}
+                {photoReads.some(r => r.state === "lendo") && <NfceStatus read={{ state: "lendo" }} />}
+                {nfceRefs.map(ref => <NfceStatus key={ref.key} read={{ state: "ok", ref }} />)}
+                {photoReads.length > 0 && nfceRefs.length === 0 && photoReads.every(r => r.state === "nao") && <NfceStatus read={{ state: "nao" }} />}
                 {receipts.length < MAX_EXPENSE_RECEIPTS && (
                   <div className="grid grid-cols-2 gap-2">
                     <Button type="button" variant="outline" className="gap-1.5" disabled={reading} onClick={() => cameraRef.current?.click()}>
@@ -265,7 +280,7 @@ export function RouteExpensesButton({ route, className }: { route: { id: string;
               </div>
               <div className="flex justify-end gap-2 pt-1">
                 <Button variant="outline" disabled={saving} onClick={() => { reset(); setAdding(false); }}>Cancelar</Button>
-                <Button disabled={saving || reading} className="gap-1.5" onClick={save}>{saving && <Loader2 className="h-4 w-4 animate-spin" />} Lançar</Button>
+                <Button disabled={saving || reading || photoReads.some(r => r.state === "lendo")} className="gap-1.5" onClick={save}>{saving && <Loader2 className="h-4 w-4 animate-spin" />} Lançar</Button>
               </div>
             </div>
           )}

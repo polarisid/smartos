@@ -52,6 +52,7 @@
     "idb": "^8.0.3",
     "jspdf": "^2.5.1",
     "jspdf-autotable": "^3.8.2",
+    "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.475.0",

@@ -2,6 +2,7 @@
 // Só lógica pura (sem rede), para ser testada à parte.
 
 import { cleanText, roundMoney } from "./quotes";
+import { describeAccessKey, keyMonthDiffers } from "./nfceKey";
 
 export const DEFAULT_EXPENSE_CATEGORIES = ["Alimentação", "Hospedagem", "Abastecimento", "Outros"];
 export const MAX_EXPENSE_CATEGORIES = 20;
@@ -17,6 +18,8 @@ export type RouteExpense = {
     description?: string;
     /** Fotos/PDFs do comprovante (o primeiro é o principal). Gastos antigos têm só um. */
     receiptPaths: string[];
+    /** Chaves de NFC-e lidas no QR Code dos comprovantes, no celular (migration 59). */
+    receiptNfce?: Array<{ key: string; url?: string }>;
     createdBy?: string;
     createdByName?: string;
     createdAt: Date;
@@ -98,4 +101,25 @@ export function receiptPathsOf(list: unknown, first: unknown): string[] {
     const fromList = Array.isArray(list) ? list.filter((p): p is string => typeof p === "string" && p.length > 0) : [];
     if (fromList.length > 0) return fromList;
     return typeof first === "string" && first ? [first] : [];
+}
+
+/**
+ * Ressalvas pela nota fiscal lida no QR Code: a mesma nota em mais de um gasto (a ressalva fica nos mais novos)
+ * e nota de outro mês que não o do gasto. Recebe todos os gastos carregados (não só os filtrados), para achar a
+ * repetição mesmo em outra rota.
+ */
+export function expenseNfceWarnings(expenses: RouteExpense[]): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    const add = (id: string, msg: string) => out.set(id, [...(out.get(id) ?? []), msg]);
+    const firstByKey = new Map<string, RouteExpense>();
+    const ordered = [...expenses].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    for (const e of ordered) {
+        for (const key of new Set((e.receiptNfce ?? []).map(n => n.key))) {
+            const first = firstByKey.get(key);
+            if (first) add(e.id, `Nota já usada em outro gasto (${first.createdByName || "sem nome"}, ${first.date.split("-").reverse().join("/")})`);
+            else firstByKey.set(key, e);
+            if (keyMonthDiffers(key, e.date)) add(e.id, `Nota de outro mês (${describeAccessKey(key)})`);
+        }
+    }
+    return out;
 }

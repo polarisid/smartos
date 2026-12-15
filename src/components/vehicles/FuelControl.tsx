@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { AlertTriangle, Camera, CheckCircle2, Loader2, MapPin, PlusCircle, ScanSearch, Trash2, XCircle } from "lucide-react";
+import { NfceInfoLine } from "@/components/NfceStatus";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -249,6 +250,7 @@ function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
             <Photo path={log.receiptPath} label="Cupom / NF" />
           </div>
         )}
+        <NfceInfoLine refs={log.receiptNfce ? [log.receiptNfce] : undefined} />
 
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1">

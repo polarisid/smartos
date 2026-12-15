@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { endOfMonth, format, startOfMonth } from "date-fns";
-import { CheckCircle2, Download, FileImage, Inbox, Loader2, Pencil, Receipt, Search, Settings2, Trash2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileImage, Inbox, Loader2, Pencil, Receipt, Search, Settings2, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,12 +17,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { cleanLines, cleanText, parseMoney } from "@/lib/quotes";
-import { filterExpenses, groupByRoute, totalOf, totalsByCategory, type RouteExpense } from "@/lib/routeExpenses";
+import { expenseNfceWarnings, filterExpenses, groupByRoute, totalOf, totalsByCategory, type RouteExpense } from "@/lib/routeExpenses";
 import { downloadSpreadsheet } from "@/lib/spreadsheetXml";
 import { cn } from "@/lib/utils";
 import { configService } from "@/services/supabase/configService";
 import { routeExpenseService } from "@/services/supabase/routeExpenseService";
 import { ReceiptViewer } from "@/components/routes/ReceiptViewer";
+import { NfceInfoLine } from "@/components/NfceStatus";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dayLabel = (key: string) => key.split("-").reverse().join("/");
@@ -84,6 +85,8 @@ export default function RouteExpensesPage() {
 
   const total = totalOf(visible);
   const byCategory = useMemo(() => totalsByCategory(visible), [visible]);
+  // Pela nota lida no QR Code: repetida em outro gasto ou de outro mês. Olha todos os carregados, não só os filtrados.
+  const nfceWarnings = useMemo(() => expenseNfceWarnings(expenses), [expenses]);
   const byRoute = useMemo(() => groupByRoute(visible), [visible]);
   const technicians = useMemo(() => [...new Set(expenses.map(e => e.createdByName).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [expenses]);
   const categoryOptions = useMemo(() => [...new Set([...categories, ...expenses.map(e => e.category)])], [categories, expenses]);
@@ -247,7 +250,13 @@ export default function RouteExpensesPage() {
                     <TableCell className="max-w-[14rem]"><button type="button" className="truncate text-left text-sm hover:underline" title="Ver só esta rota" onClick={() => setRouteId(e.routeId)}>{e.routeName || "—"}</button></TableCell>
                     <TableCell className="whitespace-nowrap text-sm">{e.createdByName || "—"}</TableCell>
                     <TableCell><Badge variant="secondary">{e.category}</Badge></TableCell>
-                    <TableCell className="max-w-[18rem] whitespace-pre-line text-xs text-muted-foreground">{e.description || "—"}</TableCell>
+                    <TableCell className="max-w-[18rem] text-xs text-muted-foreground">
+                      <span className="whitespace-pre-line">{e.description || "—"}</span>
+                      <NfceInfoLine refs={e.receiptNfce} compact />
+                      {nfceWarnings.get(e.id)?.map(w => (
+                        <span key={w} className="mt-0.5 flex items-start gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"><AlertTriangle className="mt-px h-3 w-3 shrink-0" />{w}</span>
+                      ))}
+                    </TableCell>
                     <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">{brl(e.amount)}</TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">

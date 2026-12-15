@@ -108,6 +108,8 @@ export type VehicleFuelLog = {
   panelPath?: string;
   panelAfterPath?: string;
   receiptPath?: string;
+  /** Chave da NFC-e lida no QR Code do cupom, no celular (migration 59). */
+  receiptNfce?: { key: string; url?: string };
   /** Hora em que cada foto foi tirada (a mesma gravada na imagem). */
   photoTimes?: FuelPhotoTimes;
   /** Explicação de quem lançou quando há algo fora da curva. */

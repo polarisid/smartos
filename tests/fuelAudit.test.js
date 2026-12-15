@@ -80,6 +80,30 @@ test("cupom e foto reaproveitados são acusados no mais novo", () => {
     assert.deepEqual(codes(flags, b), ["cupom_repetido", "foto_repetida"]);
 });
 
+test("chave da NFC-e: QR Code vale para repetição, mês diferente e chave impressa diferente", () => {
+    const keyLib = require("./loadTs").loadTs("src/lib/nfceKey.ts");
+    const withDv = b => b + keyLib.accessKeyCheckDigit(b);
+    const dez = withDv("28261212345678000190650010000012341" + "12345678"); // SE, 12/2026
+    const outra = withDv("28261212345678000190650010000099991" + "12345678");
+    const jan = withDv("28270112345678000190650010000012341" + "12345678"); // 01/2027
+    const base = { panelPath: "p", receiptPath: "r", aiCheckedAt: "x", aiReading: { panel: { isDashboard: true, odometerKm: 1000 }, receipt: { isReceipt: true, liters: 40 } } };
+
+    // Um lançamento com a chave pelo QR, outro só com a chave lida pela IA (com espaços): é a mesma nota.
+    const a = fill({ ...base, receiptNfce: { key: dez } });
+    const b = fill({ ...base, vehicleId: "v2", aiReading: { ...base.aiReading, receipt: { isReceipt: true, liters: 40, documentKey: keyLib.formatAccessKey(dez) } } });
+    let flags = lib.auditFuelLogs([a, b], fleet());
+    assert.deepEqual(codes(flags, a), []);
+    assert.deepEqual(codes(flags, b), ["cupom_repetido"]);
+
+    // QR de uma nota, chave impressa de outra.
+    const c = fill({ ...base, receiptNfce: { key: dez }, aiReading: { ...base.aiReading, receipt: { isReceipt: true, liters: 40, documentKey: outra } } });
+    assert.deepEqual(codes(lib.auditFuelLogs([c], fleet()), c), ["chave_diferente"]);
+
+    // Nota de janeiro num abastecimento de dezembro.
+    const d = fill({ ...base, receiptNfce: { key: jan } });
+    assert.deepEqual(codes(lib.auditFuelLogs([d], fleet()), d), ["nota_outro_mes"]);
+});
+
 test("relatório por técnico: médias, e trecho dividido entre pessoas não entra no km/l", () => {
     const a = fill({ odometerKm: 1000 });
     const b = fill({ odometerKm: 1320, fuelDate: "2026-12-03", totalValue: 244 }); // Ana: 8 km/l

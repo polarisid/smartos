@@ -42,3 +42,21 @@ test("lista de comprovantes: usa a coluna nova e cai no caminho único dos gasto
     assert.deepEqual(r.receiptPathsOf(["", 3, "ok.png"], "x"), ["ok.png"]);
     assert.equal(r.MAX_EXPENSE_RECEIPTS, 5);
 });
+
+test("expenseNfceWarnings: nota repetida (no mais novo) e nota de outro mês", () => {
+    const k = loadTs("src/lib/nfceKey.ts");
+    const withDv = b => b + k.accessKeyCheckDigit(b);
+    const dez = withDv("28261212345678000190650010000012341" + "12345678");
+    const jan = withDv("28270112345678000190650010000012341" + "12345678");
+    const exp = (id, date, createdAt, keys) => ({ id, routeId: "r", category: "Alimentação", amount: 10, date, receiptPaths: ["x"], createdByName: "Ana", createdAt: new Date(createdAt), receiptNfce: keys.map(key => ({ key })) });
+    const a = exp("a", "2026-12-10", "2026-12-10T12:00:00Z", [dez]);
+    const b = exp("b", "2026-12-11", "2026-12-11T12:00:00Z", [dez]);
+    const c = exp("c", "2026-12-12", "2026-12-12T12:00:00Z", [jan]);
+    const d = exp("d", "2026-12-12", "2026-12-12T13:00:00Z", []);
+    const w = r.expenseNfceWarnings([b, a, c, d]);
+    assert.equal(w.get("a"), undefined);
+    assert.deepEqual(w.get("b"), ["Nota já usada em outro gasto (Ana, 10/12/2026)"]);
+    assert.equal(w.get("c").length, 1);
+    assert.match(w.get("c")[0], /^Nota de outro mês/);
+    assert.equal(w.get("d"), undefined);
+});
