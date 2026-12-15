@@ -65,3 +65,15 @@ test("atraso, ordenação e agrupamento por cidade", () => {
     assert.deepStrictEqual(Array.from(sortQueue(rows, "pendente"), r => r.os)[0], "3");
     assert.deepStrictEqual(Array.from(groupByCity(rows), g => [g.city, g.rows.length].join(":")), ["aracaju:2", "Lagarto:1"]);
 });
+
+test("reparo concluído no GSPN sem atendimento aqui vai para baixar, não para rota", () => {
+    const rows = buildQueue(
+        [open("1", { status: "Repair Completed" }), open("2", { status: "Pending" }), open("3", { status: "Repair Completed" })],
+        [visit("3", 5, false)], [], [], now,
+    );
+    assert.strictEqual(queueOf(rows, "1"), "baixar");
+    assert.match(queueSummary(rows.find(r => r.os === "1")), /Reparo concluído no GSPN/);
+    assert.strictEqual(queueOf(rows, "2"), "rota");
+    // Com pendência lançada no SmartOS, segue a regra de sempre.
+    assert.strictEqual(queueOf(rows, "3"), "retorno");
+});

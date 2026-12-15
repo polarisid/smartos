@@ -10,11 +10,14 @@ export const QUEUES: { key: Queue; label: string; hint: string }[] = [
     { key: "rota", label: "Colocar em rota", hint: "Abertas no GSPN, sem rota e sem atendimento. Selecione e crie a rota." },
     { key: "retorno", label: "Marcar retorno", hint: "Foram visitadas, ficaram pendentes e ainda não estão em uma rota nova." },
     { key: "data", label: "Acertar data", hint: "Em rota com um dia diferente do agendamento do GSPN: ajuste um dos dois." },
-    { key: "baixar", label: "Baixar no GSPN", hint: "Finalizadas no SmartOS e ainda abertas lá." },
+    { key: "baixar", label: "Baixar no GSPN", hint: "Finalizadas no SmartOS, ou com reparo concluído no GSPN, e ainda abertas lá." },
     { key: "em_rota", label: "Em rota", hint: "Já programadas. Nada a fazer agora." },
 ];
 
 export const queueLabel = (q: Queue): string => QUEUES.find(x => x.key === q)!.label;
+
+/** Status "Repair Completed" do GSPN: o reparo já foi feito, falta só baixar a OS (não vai para rota). */
+export const isRepairCompleted = (status?: string | null): boolean => /repair\s*complete/i.test(status ?? "");
 
 export type QueueRoute = { id: string; name: string; isDraft: boolean; stopIso: string | null; technicianName?: string };
 
@@ -88,7 +91,7 @@ export function buildQueue(open: OpenOrder[], orders: ServiceOrder[], routes: Ro
         let queue: Queue;
         if (current) queue = visitIso && current.stopIso && current.stopIso !== visitIso ? "data" : "em_rota";
         else if (last) queue = last.isFinalized === false ? "retorno" : "baixar";
-        else queue = "rota";
+        else queue = isRepairCompleted(o.status) ? "baixar" : "rota";
 
         return {
             ...o,
@@ -156,7 +159,7 @@ export function queueSummary(row: QueueRow): string {
     const last = row.visits[0];
     const day = (d: Date) => isoToBr(localTodayIso(d));
     const scheduled = row.visitIso ? `agendada no GSPN para ${isoToBr(row.visitIso)}` : "sem agendamento no GSPN";
-    if (row.queue === "baixar") return `Finalizada em ${day(last.date)}`;
+    if (row.queue === "baixar") return last ? `Finalizada em ${day(last.date)}` : "Reparo concluído no GSPN · falta baixar";
     if (row.queue === "retorno") return `Pendência em ${day(last.date)}${last.pendingReason ? `: ${last.pendingReason}` : ""}`;
     if (row.queue === "data") return `Na rota: ${isoToBr(row.route!.stopIso)} · no GSPN: ${isoToBr(row.visitIso)}`;
     if (row.queue === "em_rota") return `${row.route!.stopIso ? `Visita em ${isoToBr(row.route!.stopIso)}` : "Sem dia na rota"}${row.visitIso ? "" : " · sem agendamento no GSPN"}`;
