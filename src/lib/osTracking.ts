@@ -5,7 +5,7 @@ import { QUEUES, type Queue, type QueueRow } from "./osQueue";
 
 // ---------------------------------------------------------------- Tratativas
 
-export type TreatmentKind = "contato" | "sem_resposta" | "reagendado" | "aguardando_peca" | "aguardando_cliente" | "outro";
+export type TreatmentKind = "contato" | "sem_resposta" | "reagendado" | "aguardando_peca" | "aguardando_cliente" | "finalizada" | "outro";
 
 export const TREATMENT_KINDS: { key: TreatmentKind; label: string }[] = [
     { key: "contato", label: "Falei com o cliente" },
@@ -13,6 +13,7 @@ export const TREATMENT_KINDS: { key: TreatmentKind; label: string }[] = [
     { key: "reagendado", label: "Visita reagendada" },
     { key: "aguardando_peca", label: "Aguardando peça" },
     { key: "aguardando_cliente", label: "Aguardando o cliente" },
+    { key: "finalizada", label: "Ordem baixada / finalizada" },
     { key: "outro", label: "Outra providência" },
 ];
 
@@ -70,7 +71,8 @@ export function contactState(row: Pick<QueueRow, "queue"> & { requestIso?: strin
     const last = (history || []).find(t => !row.requestIso || localTodayIso(t.createdAt) >= row.requestIso);
     const daysSince = last ? daysBetween(localTodayIso(last.createdAt), today) : null;
     const due = !!last?.nextContactDate && last.nextContactDate <= today;
-    const stale = needsAction(row.queue) && (daysSince === null || daysSince >= STALE_DAYS);
+    // Baixada/finalizada: não há mais o que cobrar; some do GSPN na próxima sincronização.
+    const stale = needsAction(row.queue) && last?.kind !== "finalizada" && (daysSince === null || daysSince >= STALE_DAYS);
     return { last, daysSince, due, stale };
 }
 
@@ -132,10 +134,12 @@ export type TrackFilters = {
     contact?: ContactFilter;
     noPhone?: boolean;
     noMobile?: boolean;
+    /** Tipos de serviço do GSPN (IH, SH, RH...); vazio = todos. NO_VALUE = sem tipo. */
+    serviceTypes?: string[];
 };
 
 export const trackFilterCount = (f: TrackFilters): number =>
-    [f.engineer, f.route, f.late, f.age, f.contact, f.noPhone || undefined, f.noMobile || undefined].filter(v => v !== undefined && v !== "").length;
+    [f.engineer, f.route, f.late, f.age, f.contact, f.noPhone || undefined, f.noMobile || undefined, f.serviceTypes?.length ? "x" : undefined].filter(v => v !== undefined && v !== "").length;
 
 /** Linha da fila com o que o acompanhamento precisa já calculado. */
 export type TrackedRow = QueueRow & { contact: ContactState; age: AgeBucket };
@@ -153,6 +157,7 @@ export function matchesTrackFilters(f: TrackFilters, r: TrackedRow): boolean {
     const phones = parsePhones(r.phone);
     if (f.noPhone && phones.length > 0) return false;
     if (f.noMobile && phones.some(isMobile)) return false;
+    if (f.serviceTypes?.length && !f.serviceTypes.includes((r.serviceType ?? "").trim().toUpperCase() || NO_VALUE)) return false;
     return true;
 }
 

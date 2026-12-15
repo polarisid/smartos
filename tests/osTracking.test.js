@@ -96,3 +96,18 @@ test("painel: totais, matriz fila x idade, grupos e tratativas por pessoa", () =
     // Tratativa de 14 dias atrás fica fora da semana.
     assert.deepStrictEqual(s.byUser, [{ name: "Ana", today: 1, week: 1 }, { name: "Bia", today: 0, week: 1 }]);
 });
+
+test("OS marcada como baixada/finalizada não conta como parada", () => {
+    const byOs = treatmentsByOs([tr("1", 1, { kind: "finalizada" })]);
+    const st = contactState({ queue: "baixar" }, byOs.get("1"), now);
+    assert.strictEqual(st.last.kind, "finalizada");
+    assert.strictEqual(st.stale, false);
+});
+
+test("filtro por tipo de serviço: vários tipos, sem diferenciar maiúscula, e OS sem tipo", () => {
+    const rows = trackRows([row("1", "rota", { serviceType: "IH" }), row("2", "rota", { serviceType: "sh " }), row("3", "rota", { serviceType: "RH" }), row("4", "rota")], new Map(), now);
+    const pick = f => rows.filter(r => matchesTrackFilters(f, r)).map(r => r.os);
+    assert.deepStrictEqual(pick({ serviceTypes: ["IH", "SH"] }), ["1", "2"]);
+    assert.deepStrictEqual(pick({ serviceTypes: ["__none"] }), ["4"]);
+    assert.deepStrictEqual(pick({ serviceTypes: [] }), ["1", "2", "3", "4"]);
+});

@@ -15,6 +15,12 @@ const ALL = "all";
 export function TrackFiltersButton({ rows, value, onChange }: { rows: TrackedRow[]; value: TrackFilters; onChange: (v: TrackFilters) => void }) {
   const engineers = useMemo(() => facetCounts(rows.map(r => r.engineer)), [rows]);
   const routes = useMemo(() => facetCounts(rows.map(r => r.route?.name)), [rows]);
+  const types = useMemo(() => facetCounts(rows.map(r => r.serviceType?.trim().toUpperCase())), [rows]);
+  const toggleType = (t: string) => {
+    const cur = value.serviceTypes ?? [];
+    const next = cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t];
+    set({ serviceTypes: next.length ? next : undefined });
+  };
   const count = trackFilterCount(value);
   const set = (patch: Partial<TrackFilters>) => onChange({ ...value, ...patch });
   const pick = (v: string) => (v === ALL ? undefined : v);
@@ -25,6 +31,21 @@ export function TrackFiltersButton({ rows, value, onChange }: { rows: TrackedRow
         <Button variant={count > 0 ? "default" : "outline"}><ListFilter /> Mais filtros{count > 0 ? ` (${count})` : ""}</Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 space-y-2">
+        {types.length > 0 && (
+          <div className="space-y-1.5 pb-1">
+            <p className="px-1 text-xs font-medium text-muted-foreground">Tipo de serviço</p>
+            <div className="flex flex-wrap gap-1.5">
+              {types.map(t => {
+                const on = value.serviceTypes?.includes(t.value) ?? false;
+                return (
+                  <Button key={t.value} type="button" size="sm" variant={on ? "default" : "outline"} className="h-7 px-2.5 text-xs" aria-pressed={on} onClick={() => toggleType(t.value)}>
+                    {t.value === NO_VALUE ? "Sem tipo" : t.value} <span className="opacity-70">{t.count}</span>
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <Select value={value.engineer ?? ALL} onValueChange={v => set({ engineer: pick(v) })}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
