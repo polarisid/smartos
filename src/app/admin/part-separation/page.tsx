@@ -33,7 +33,7 @@ import { ptBR } from "date-fns/locale";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { activeStops, withoutReallocated } from "@/lib/routeStops";
 import { useRouteOrders } from "@/hooks/useRouteOrders";
-import { orderNumbersOf } from "@/lib/orderScope";
+import { mergeOrders, orderNumbersOf } from "@/lib/orderScope";
 import { defectivePartsText } from "@/lib/pendingReason";
 
 // jsPDF e xlsx são pesados: só baixam quando o usuário gera o PDF / a planilha.
@@ -1243,6 +1243,22 @@ export default function PartSeparationPage() {
     const activeRoutes = useMemo(() => filteredRoutes.filter(r => r.isActive), [filteredRoutes]);
     const completedRoutes = useMemo(() => filteredRoutes.filter(r => !r.isActive), [filteredRoutes]);
 
+    // Conferência de retorno: um código de rota (RT-…/ET-…) acha também as rotas com mais de 30 dias. Só quando o texto
+    // tem cara de código, para um nome de cliente não puxar rota antiga à toa.
+    const searchingByCode = /^\s*((rt|et)[-\s]?[0-9a-z]{3}|[0-9a-z]{4}-[0-9a-z]{0,4}\s*$)/i.test(filterText);
+    const olderCodeMatches = useMemo(() => {
+        if (!searchingByCode) return [];
+        const shown = new Set(filteredRoutes.map(r => r.id));
+        return (olderRoutes || []).filter(route => !shown.has(route.id) && matchesRouteCode(filterText, route)).slice(0, 10);
+    }, [searchingByCode, olderRoutes, filteredRoutes, filterText]);
+    // As OS dessas rotas antigas não vêm com as da tela: sem elas, toda peça apareceria como "Nova".
+    const olderOrders = useRouteOrders(useMemo(() => orderNumbersOf(olderCodeMatches), [olderCodeMatches]));
+    const summaryRoutes = useMemo(() => [...filteredRoutes, ...olderCodeMatches], [filteredRoutes, olderCodeMatches]);
+    const summaryOrders = useMemo(
+        () => (olderCodeMatches.length > 0 ? mergeOrders(serviceOrders, olderOrders.data) : serviceOrders),
+        [olderCodeMatches, serviceOrders, olderOrders.data]
+    );
+
     const handleTrackingCodeChange = (routeId: string, stopServiceOrder: string, partCode: string, value: string) => {
         setTrackingCodes(prev => ({
             ...prev,
@@ -1682,7 +1698,16 @@ export default function PartSeparationPage() {
                         </TabsContent>
                          <TabsContent value="summary" className="mt-6">
                            <MonthlyPartsSummary routes={allRoutes} />
-                           <PartsSummary routes={filteredRoutes} serviceOrders={serviceOrders} />
+                           {searchingByCode && loadingHistory && (
+                               <p className="mb-3 text-xs text-muted-foreground">Procurando o código também nas rotas com mais de 30 dias…</p>
+                           )}
+                           {olderCodeMatches.length > 0 && olderOrders.isError ? (
+                               <p className="py-10 text-center text-sm font-semibold text-destructive">Achei a rota, mas não foi possível carregar as OS dela. Recarregue a página e tente de novo.</p>
+                           ) : olderCodeMatches.length > 0 && olderOrders.isUpdating ? (
+                               <p className="py-10 text-center text-muted-foreground">Carregando as OS da rota…</p>
+                           ) : (
+                               <PartsSummary routes={summaryRoutes} serviceOrders={summaryOrders} />
+                           )}
                         </TabsContent>
                         <TabsContent value="mobile" className="mt-6">
                             <Card>
