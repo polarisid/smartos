@@ -127,8 +127,8 @@ export function sortQueue(rows: QueueRow[], sort: QueueSort): QueueRow[] {
 }
 
 /** Agrupa mantendo a ordem interna; cidades com mais OS primeiro (é onde vale montar rota). */
-export function groupByCity(rows: QueueRow[]): { city: string; rows: QueueRow[] }[] {
-    const map = new Map<string, { city: string; rows: QueueRow[] }>();
+export function groupByCity<T extends QueueRow>(rows: T[]): { city: string; rows: T[] }[] {
+    const map = new Map<string, { city: string; rows: T[] }>();
     for (const row of rows) {
         const city = (row.city || "").trim();
         const key = city.toUpperCase();

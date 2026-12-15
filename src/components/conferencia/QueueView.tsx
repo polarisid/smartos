@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { format } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ChevronDown, Copy, FileSpreadsheet, Loader2, MapPin, MessageCircle, Phone, Route as RouteIcon, Search, Truck, X } from "lucide-react";
+import { ArrowDown, CheckCircle2, ChevronDown, ClipboardList, Copy, FileSpreadsheet, LayoutList, Loader2, MapPin, MessageCircle, Phone, Route as RouteIcon, Search, Table2, Truck, X } from "lucide-react";
 import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,17 +13,22 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TrackFiltersButton } from "@/components/conferencia/TrackFiltersButton";
+import { TreatmentDialog } from "@/components/conferencia/TreatmentDialog";
+import type { Drill } from "@/components/conferencia/TrackingPanel";
 import { WindowLoading } from "@/components/WindowLoading";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { useOpenedOnce } from "@/hooks/useOpenedOnce";
 import type { RouteStop } from "@/lib/data";
-import { formatPhone, isMobile, isoToBr, localTodayIso, parsePhones, telHref, whatsappHref } from "@/lib/externalOrders";
+import { formatPhone, isMobile, isoToBr, localTodayIso, normalizeOs, parsePhones, telHref, whatsappHref } from "@/lib/externalOrders";
 import { useSearchHandoff } from "@/lib/searchHandoff";
 import {
   QUEUES, QUEUE_SORT_LABEL, groupByCity, matchesQueueSearch, queueLabel, queueSheet, queueSummary, sortQueue,
   type Queue, type QueueRow, type QueueSort,
 } from "@/lib/osQueue";
+import { matchesTrackFilters, treatmentLabel, type ContactState, type OsTreatment, type TrackFilters, type TrackedRow } from "@/lib/osTracking";
 import { downloadSpreadsheet } from "@/lib/spreadsheetXml";
 import { cn } from "@/lib/utils";
 import { externalOrderService } from "@/services/externalOrderService";
@@ -40,6 +45,15 @@ const TONE: Record<Queue, { number: string; bar: string; text: string }> = {
   em_rota: { number: "text-sky-600 dark:text-sky-400", bar: "bg-sky-500", text: "text-sky-700 dark:text-sky-300" },
 };
 
+type Pick = Queue | "todas";
+type ViewSort = QueueSort | "contato";
+const VIEW_SORT_LABEL: Record<ViewSort, string> = { ...QUEUE_SORT_LABEL, contato: "Sem tratativa há mais tempo" };
+const VIEW_KEY = "conferencia-os:view";
+
+/** Nunca tratada primeiro; depois a tratativa mais antiga. */
+const contactSort = (list: TrackedRow[]) =>
+  [...list].sort((a, b) => (b.contact.daysSince ?? 9999) - (a.contact.daysSince ?? 9999) || (b.lateDays ?? -1) - (a.lateDays ?? -1));
+
 const greeting = (row: QueueRow) => {
   const first = (row.customer || "").trim().split(/\s+/)[0];
   const name = first ? `, ${first.charAt(0).toUpperCase()}${first.slice(1).toLowerCase()}` : "";
@@ -47,16 +61,30 @@ const greeting = (row: QueueRow) => {
 };
 
 /** Uma fila por próxima ação, com seleção para agir em várias OS de uma vez. */
-export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[]; isLoading: boolean; technicianName: (id: string) => string | undefined }) {
+export function QueueView({ rows, isLoading, technicianName, treatments, focus }: {
+  rows: TrackedRow[]; isLoading: boolean; technicianName: (id: string) => string | undefined;
+  /** Tratativas por número de OS (normalizado), da mais nova para a mais antiga. */
+  treatments: Map<string, OsTreatment[]>;
+  /** Pedido do painel para abrir a fila num recorte; `n` muda a cada clique. */
+  focus?: Drill & { n: number };
+}) {
   const { activeUnidadeId } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const [picked, setPicked] = useState<Queue | null>(null);
+  const [picked, setPicked] = useState<Pick | null>(null);
+  const [track, setTrack] = useState<TrackFilters>({});
+  const [view, setView] = useState<"cartoes" | "tabela">("cartoes");
+  const [treating, setTreating] = useState<TrackedRow | null>(null);
+  useEffect(() => {
+    const saved = window.localStorage.getItem(VIEW_KEY);
+    if (saved === "tabela" || saved === "cartoes") setView(saved);
+  }, []);
+  const changeView = (v: "cartoes" | "tabela") => { setView(v); window.localStorage.setItem(VIEW_KEY, v); };
   const [search, setSearch] = useState("");
   useSearchHandoff("/admin/conferencia-os", term => { setSearch(term); setLimit(PAGE); });
   const [onlyLate, setOnlyLate] = useState(false);
-  const [sort, setSort] = useState<QueueSort>("atraso");
+  const [sort, setSort] = useState<ViewSort>("atraso");
   const [byCity, setByCity] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -68,28 +96,43 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
   const [wizardStops, setWizardStops] = useState<RouteStop[]>([]);
   const wizardUsed = useOpenedOnce(wizardOpen);
 
+  // Clique no painel: abre a fila pedida com o recorte pedido, limpando o resto.
+  useEffect(() => {
+    if (!focus) return;
+    setPicked(focus.queue);
+    setTrack(focus.filters ?? {});
+    setSearch(focus.search ?? "");
+    setOnlyLate(!!focus.onlyLate);
+    setSelected(new Set());
+    setLimit(PAGE);
+    setByCity(false);
+  }, [focus]);
+
   const totals = useMemo(() => {
     const t = Object.fromEntries(QUEUES.map(q => [q.key, { all: 0, late: 0 }])) as Record<Queue, { all: number; late: number }>;
     rows.forEach(r => { t[r.queue].all++; if ((r.lateDays ?? 0) > 0) t[r.queue].late++; });
     return t;
   }, [rows]);
+  const lateTotal = useMemo(() => rows.filter(r => (r.lateDays ?? 0) > 0).length, [rows]);
   // Sem escolha da pessoa, abre na primeira fila que tem trabalho.
-  const queue: Queue = picked ?? QUEUES.find(q => totals[q.key].all > 0)?.key ?? "rota";
+  const queue: Pick = picked ?? QUEUES.find(q => totals[q.key].all > 0)?.key ?? "rota";
   const searching = search.trim().length > 0;
 
   const visible = useMemo(() => {
     // A busca olha todas as filas: quem procura uma OS não precisa saber onde ela está.
     const list = rows.filter(r =>
-      (searching ? matchesQueueSearch(r, search) : r.queue === queue) && (!onlyLate || (r.lateDays ?? 0) > 0));
-    return sortQueue(list, sort);
-  }, [rows, queue, search, searching, onlyLate, sort]);
+      (searching ? matchesQueueSearch(r, search) : queue === "todas" || r.queue === queue)
+      && (!onlyLate || (r.lateDays ?? 0) > 0) && matchesTrackFilters(track, r));
+    return sort === "contato" ? contactSort(list) : (sortQueue(list, sort) as TrackedRow[]);
+  }, [rows, queue, search, searching, onlyLate, sort, track]);
+  const multiQueue = searching || queue === "todas";
   const groups = useMemo(() => (byCity ? groupByCity(visible) : []), [byCity, visible]);
 
   // Só age sobre o que está à vista: filtro que esconde uma OS também a tira da ação.
   const chosen = useMemo(() => visible.filter(r => selected.has(r.os)), [visible, selected]);
   const canRoute = chosen.some(r => r.queue !== "baixar");
 
-  const pickQueue = (q: Queue) => { setPicked(q); setSearch(""); setSelected(new Set()); setLimit(PAGE); setOpenCities(new Set()); };
+  const pickQueue = (q: Pick) => { setPicked(q); setSearch(""); setSelected(new Set()); setLimit(PAGE); setOpenCities(new Set()); };
   const toggleIn = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, key: string) =>
     setter(prev => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const selectMany = (list: QueueRow[], on: boolean) =>
@@ -114,7 +157,17 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
       toast({ variant: "destructive", title: "Nada para exportar", description: "Ajuste os filtros." });
       return;
     }
-    downloadSpreadsheet(`conferencia-os-${format(new Date(), "yyyy-MM-dd")}`, [queueSheet(list)]);
+    const sheet = queueSheet(list);
+    sheet.headers.push("Última tratativa", "Quando", "Por", "Observação", "Retornar em");
+    sheet.widths?.push(22, 16, 18, 40, 14);
+    sheet.rows.forEach((row, i) => {
+      const last = list[i].contact.last;
+      row.values.push(
+        last ? treatmentLabel(last.kind) : "", last ? format(last.createdAt, "dd/MM/yyyy HH:mm") : "", last?.createdByName ?? "",
+        last?.note ?? "", isoToBr(last?.nextContactDate),
+      );
+    });
+    downloadSpreadsheet(`conferencia-os-${format(new Date(), "yyyy-MM-dd")}`, [sheet]);
   };
 
   const createRoute = async () => {
@@ -138,16 +191,17 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
     }
   };
 
-  const renderRow = (r: QueueRow) => (
+  const renderRow = (r: TrackedRow) => (
     <Row
-      key={r.os} row={r} showQueue={searching} checked={selected.has(r.os)} expanded={expanded.has(r.os)}
+      key={r.os} row={r} showQueue={multiQueue} checked={selected.has(r.os)} expanded={expanded.has(r.os)}
       onCheck={() => toggleIn(setSelected, r.os)} onExpand={() => toggleIn(setExpanded, r.os)} onCopy={() => copy([r.os])} technicianName={technicianName}
+      onTreat={() => setTreating(r)}
     />
   );
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="stagger-in grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="stagger-in grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {QUEUES.map(q => {
           const active = !searching && queue === q.key;
           return (
@@ -164,6 +218,15 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
             </button>
           );
         })}
+        <button
+          type="button" onClick={() => pickQueue("todas")} aria-pressed={!searching && queue === "todas"}
+          className={cn("relative overflow-hidden rounded-xl border bg-card p-4 text-left transition-all active:scale-[0.98]", !searching && queue === "todas" ? "border-primary shadow-md ring-2 ring-primary/30" : "hover:border-primary/40 hover:shadow-sm")}
+        >
+          <span className={cn("absolute inset-x-0 top-0 h-1 bg-muted-foreground", !(!searching && queue === "todas") && "opacity-30")} />
+          <span className="block text-3xl font-bold">{isLoading ? "…" : <AnimatedNumber value={rows.length} />}</span>
+          <span className="block text-sm font-semibold leading-tight">Todas as filas</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">{lateTotal > 0 ? `${lateTotal} atrasada(s)` : "sem atraso"}</span>
+        </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -171,14 +234,19 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input className="pl-8" placeholder="Buscar em todas as filas: OS, cliente, telefone, cidade..." value={search} onChange={e => { setSearch(e.target.value); setLimit(PAGE); }} />
         </div>
-        <Select value={sort} onValueChange={v => setSort(v as QueueSort)}>
-          <SelectTrigger className="w-[220px]"><SelectValue /></SelectTrigger>
+        <Select value={sort} onValueChange={v => setSort(v as ViewSort)}>
+          <SelectTrigger className="w-[240px]"><SelectValue /></SelectTrigger>
           <SelectContent>
-            {(Object.keys(QUEUE_SORT_LABEL) as QueueSort[]).map(k => <SelectItem key={k} value={k}>{QUEUE_SORT_LABEL[k]}</SelectItem>)}
+            {(Object.keys(VIEW_SORT_LABEL) as ViewSort[]).map(k => <SelectItem key={k} value={k}>{VIEW_SORT_LABEL[k]}</SelectItem>)}
           </SelectContent>
         </Select>
         <Button variant={onlyLate ? "default" : "outline"} onClick={() => { setOnlyLate(v => !v); setLimit(PAGE); }}>Só atrasadas</Button>
+        <TrackFiltersButton rows={rows} value={track} onChange={v => { setTrack(v); setLimit(PAGE); }} />
         <Button variant={byCity ? "default" : "outline"} onClick={() => setByCity(v => !v)}><MapPin /> Por cidade</Button>
+        <div className="flex rounded-md border p-0.5" role="group" aria-label="Modo de exibição">
+          <Button size="sm" variant={view === "cartoes" ? "secondary" : "ghost"} className="h-8" onClick={() => changeView("cartoes")} aria-pressed={view === "cartoes"} title="Cartões"><LayoutList /></Button>
+          <Button size="sm" variant={view === "tabela" ? "secondary" : "ghost"} className="h-8" onClick={() => changeView("tabela")} aria-pressed={view === "tabela"} title="Tabela compacta"><Table2 /></Button>
+        </div>
         <Button variant="outline" onClick={exportSheet}><FileSpreadsheet /> Exportar</Button>
       </div>
 
@@ -187,16 +255,26 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
           <Checkbox checked={checkState(visible)} onCheckedChange={v => selectMany(visible, v === true)} disabled={visible.length === 0} />
           Selecionar {visible.length} OS
         </label>
-        <span>{searching ? "Resultado da busca em todas as filas." : QUEUES.find(q => q.key === queue)!.hint}</span>
+        <span>{searching ? "Resultado da busca em todas as filas." : queue === "todas" ? "Todas as OS abertas no GSPN, de todas as filas." : QUEUES.find(q => q.key === queue)!.hint}</span>
       </div>
 
       {isLoading ? <ListSkeleton rows={6} label="Carregando do outro sistema" /> : visible.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-2 py-10 text-center">
             <CheckCircle2 className="h-9 w-9 text-success" />
-            <p className="font-semibold">{searching || onlyLate ? "Nenhuma OS com esses filtros." : "Nada para fazer nesta fila."}</p>
+            <p className="font-semibold">{searching || onlyLate || Object.keys(track).length > 0 ? "Nenhuma OS com esses filtros." : "Nada para fazer nesta fila."}</p>
           </CardContent>
         </Card>
+      ) : view === "tabela" && !byCity ? (
+        <>
+          <CompactTable
+            rows={visible.slice(0, limit)} showQueue={multiQueue} selected={selected} sort={sort} onSort={setSort}
+            onCheck={os => toggleIn(setSelected, os)} onCopy={os => copy([os])} onTreat={setTreating}
+          />
+          {visible.length > limit && (
+            <div className="text-center"><Button variant="outline" size="sm" onClick={() => setLimit(l => l + PAGE)}>Mostrar mais ({visible.length - limit})</Button></div>
+          )}
+        </>
       ) : byCity ? (
         <div className="space-y-2">
           {groups.map(group => {
@@ -238,6 +316,12 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
         </div>
       )}
 
+      <TreatmentDialog
+        target={treating}
+        history={treating ? treatments.get(normalizeOs(treating.os)) ?? [] : []}
+        onOpenChange={o => { if (!o) setTreating(null); }}
+      />
+
       {wizardUsed && (
         <RouteCreationWizard
           open={wizardOpen}
@@ -254,9 +338,9 @@ export function QueueView({ rows, isLoading, technicianName }: { rows: QueueRow[
   );
 }
 
-function Row({ row, showQueue, checked, expanded, onCheck, onExpand, onCopy, technicianName }: {
-  row: QueueRow; showQueue: boolean; checked: boolean; expanded: boolean;
-  onCheck: () => void; onExpand: () => void; onCopy: () => void; technicianName: (id: string) => string | undefined;
+function Row({ row, showQueue, checked, expanded, onCheck, onExpand, onCopy, onTreat, technicianName }: {
+  row: TrackedRow; showQueue: boolean; checked: boolean; expanded: boolean;
+  onCheck: () => void; onExpand: () => void; onCopy: () => void; onTreat: () => void; technicianName: (id: string) => string | undefined;
 }) {
   const phones = parsePhones(row.phone);
   const tone = TONE[row.queue];
@@ -288,6 +372,7 @@ function Row({ row, showQueue, checked, expanded, onCheck, onExpand, onCopy, tec
               {parts.length > 0 && <Badge variant="secondary">{parts.length} peça(s)</Badge>}
               {row.deliveryRouteName && <Badge variant="outline" className="gap-1" title="Consta nesta rota de entrega"><Truck className="h-3 w-3" /> {row.deliveryRouteName}</Badge>}
             </div>
+            <ContactLine contact={row.contact} />
           </div>
 
           <div className="flex items-start gap-1 md:justify-end">
@@ -297,6 +382,7 @@ function Row({ row, showQueue, checked, expanded, onCheck, onExpand, onCopy, tec
             {phones.find(isMobile) && (
               <Button asChild variant="outline" size="icon" className="h-9 w-9 text-emerald-600"><a href={whatsappHref(phones.find(isMobile)!, greeting(row))} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="Abrir WhatsApp com a saudação escrita"><MessageCircle /></a></Button>
             )}
+            <Button variant="outline" size="icon" className="h-9 w-9" onClick={onTreat} aria-label="Registrar tratativa" title="Registrar tratativa"><ClipboardList /></Button>
             <Button variant="ghost" size="icon" className="h-9 w-9" onClick={onExpand} aria-expanded={expanded} aria-label="Detalhes">
               <ChevronDown className={cn("transition-transform", expanded && "rotate-180")} />
             </Button>
@@ -331,5 +417,96 @@ function Row({ row, showQueue, checked, expanded, onCheck, onExpand, onCopy, tec
         </div>
       )}
     </li>
+  );
+}
+
+/** Última tratativa em uma linha, com destaque para retorno vencido e OS parada. */
+function ContactLine({ contact, compact }: { contact: ContactState; compact?: boolean }) {
+  const { last, daysSince, due, stale } = contact;
+  const when = daysSince === 0 ? "hoje" : daysSince === 1 ? "ontem" : `há ${daysSince} dias`;
+  return (
+    <p className={cn("flex flex-wrap items-center gap-x-1.5 text-xs", compact ? "" : "pt-0.5")}>
+      {last ? (
+        <span className={cn("min-w-0 truncate", stale ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")} title={last.note}>
+          <ClipboardList className="mr-1 inline h-3 w-3" />{treatmentLabel(last.kind)} {when}{last.createdByName && !compact ? ` · ${last.createdByName}` : ""}{last.note && !compact ? ` — ${last.note}` : ""}
+        </span>
+      ) : stale ? (
+        <span className="text-amber-700 dark:text-amber-400"><ClipboardList className="mr-1 inline h-3 w-3" />Nunca tratada</span>
+      ) : compact ? <span className="text-muted-foreground">—</span> : null}
+      {due && <Badge className="h-5 bg-red-600/15 px-1.5 text-[11px] text-red-700 hover:bg-red-600/15 dark:text-red-400">Retornar {isoToBr(last!.nextContactDate)}</Badge>}
+    </p>
+  );
+}
+
+function CompactTable({ rows, showQueue, selected, sort, onSort, onCheck, onCopy, onTreat }: {
+  rows: TrackedRow[]; showQueue: boolean; selected: Set<string>; sort: ViewSort; onSort: (s: ViewSort) => void;
+  onCheck: (os: string) => void; onCopy: (os: string) => void; onTreat: (r: TrackedRow) => void;
+}) {
+  // Cabeçalho que ordena: clicar escolhe a mesma ordenação do seletor.
+  const Head = ({ by, children, className }: { by?: ViewSort; children: React.ReactNode; className?: string }) => (
+    <TableHead className={cn("h-9 whitespace-nowrap px-2 text-xs", className)}>
+      {by ? (
+        <button type="button" onClick={() => onSort(by)} className={cn("inline-flex items-center gap-1 hover:text-foreground", sort === by && "font-semibold text-foreground")}>
+          {children}{sort === by && <ArrowDown className="h-3 w-3" />}
+        </button>
+      ) : children}
+    </TableHead>
+  );
+  return (
+    <div className="overflow-x-auto rounded-xl border bg-card">
+      <Table className="text-sm">
+        <TableHeader>
+          <TableRow>
+            <TableHead className="h-9 w-8 px-2" />
+            <Head>OS</Head>
+            <Head by="cidade">Cliente / cidade</Head>
+            {showQueue && <Head>Fila</Head>}
+            <Head>Situação</Head>
+            <Head by="agendamento">Agend. GSPN</Head>
+            <Head by="atraso" className="text-right">Atraso</Head>
+            <Head by="pendente" className="text-right">Idade</Head>
+            <Head by="contato">Última tratativa</Head>
+            <TableHead className="h-9 w-10 px-2" />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map(r => {
+            const tone = TONE[r.queue];
+            const mobile = parsePhones(r.phone).find(isMobile);
+            return (
+              <TableRow key={r.os} data-state={selected.has(r.os) ? "selected" : undefined} className="group">
+                <TableCell className="relative px-2 py-1.5">
+                  <span className={cn("absolute inset-y-0 left-0 w-1", tone.bar)} />
+                  <Checkbox checked={selected.has(r.os)} onCheckedChange={() => onCheck(r.os)} aria-label={`Selecionar OS ${r.os}`} />
+                </TableCell>
+                <TableCell className="whitespace-nowrap px-2 py-1.5">
+                  <button type="button" onClick={() => onCopy(r.os)} title="Copiar o número" className="font-mono font-semibold hover:underline">{r.os}</button>
+                  {r.serviceType && <span className="ml-1 text-[10px] text-muted-foreground">{r.serviceType}</span>}
+                </TableCell>
+                <TableCell className="max-w-[220px] px-2 py-1.5">
+                  <p className="truncate font-medium">{r.customer || "—"}</p>
+                  <p className="truncate text-xs text-muted-foreground">{[r.city, r.neighborhood].filter(Boolean).join(" · ") || "—"}</p>
+                </TableCell>
+                {showQueue && <TableCell className={cn("whitespace-nowrap px-2 py-1.5 text-xs font-medium", tone.text)}>{queueLabel(r.queue)}</TableCell>}
+                <TableCell className="max-w-[260px] px-2 py-1.5">
+                  <p className={cn("truncate text-xs font-medium", tone.text)} title={queueSummary(r)}>{queueSummary(r)}</p>
+                  <p className="truncate text-xs text-muted-foreground">{[r.route?.name, r.status, r.reason].filter(Boolean).join(" · ")}</p>
+                </TableCell>
+                <TableCell className="whitespace-nowrap px-2 py-1.5 text-xs tabular-nums">{r.visitIso ? isoToBr(r.visitIso) : "—"}</TableCell>
+                <TableCell className={cn("whitespace-nowrap px-2 py-1.5 text-right text-xs tabular-nums", (r.lateDays ?? 0) > 0 && "font-semibold text-red-700 dark:text-red-400")}>{(r.lateDays ?? 0) > 0 ? `${r.lateDays} d` : "—"}</TableCell>
+                <TableCell className={cn("whitespace-nowrap px-2 py-1.5 text-right text-xs tabular-nums", r.age === "31_mais" && "font-semibold")}>{r.agingDays != null ? `${r.agingDays} d` : "—"}</TableCell>
+                <TableCell className="max-w-[220px] px-2 py-1.5"><ContactLine contact={r.contact} compact /></TableCell>
+                <TableCell className="whitespace-nowrap px-2 py-1.5 text-right">
+                  {mobile && (
+                    <Button asChild variant="ghost" size="icon" className="h-7 w-7 text-emerald-600"><a href={whatsappHref(mobile, greeting(r))} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="Abrir WhatsApp"><MessageCircle /></a></Button>
+                  )}
+                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onTreat(r)} aria-label="Registrar tratativa" title="Registrar tratativa"><ClipboardList /></Button>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
   );
 }

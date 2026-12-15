@@ -1,11 +1,15 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import { DatesView } from "@/components/conferencia/DatesView";
 import { GspnFilters } from "@/components/conferencia/GspnFilters";
 import { QueueView } from "@/components/conferencia/QueueView";
+import { TrackingPanel, type Drill } from "@/components/conferencia/TrackingPanel";
+import { TREATMENTS_KEY } from "@/components/conferencia/TreatmentDialog";
+import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -14,24 +18,48 @@ import { useToast } from "@/hooks/use-toast";
 import { useOpenOrders } from "@/hooks/useOpenOrders";
 import { checkStopDates, matchesOrderFilters, type OrderFilters, type StopForCheck } from "@/lib/externalOrders";
 import { buildQueue } from "@/lib/osQueue";
+import { trackRows, trackingSummary, treatmentsByOs } from "@/lib/osTracking";
+import { osTreatmentService } from "@/services/supabase/osTreatmentService";
 import { ExternalOrderError } from "@/services/externalOrderService";
 
 /**
- * Conferência das OS abertas no GSPN com o SmartOS, como fila de trabalho: colocar em rota, marcar retorno,
- * acertar data, baixar no GSPN. A segunda visão confere a data de cada parada.
+ * Controle das OS abertas no GSPN: um painel de acompanhamento (idade, atraso, tratativas), a fila de trabalho
+ * (colocar em rota, marcar retorno, acertar data, baixar no GSPN) e a conferência da data de cada parada.
  */
 export default function ConferenciaOsPage() {
   const { toast } = useToast();
   const { orders, launchedOrders, routes, needUnidade, external, isLoading, isLoadingSmartOs, isFetching, error, refetch } = useOpenOrders();
   const { data: deliveryRoutes = [] } = useDeliveryRoutes();
   const { data: technicians = [] } = useTechnicians();
+  const { activeUnidadeId, appUser } = useAuth();
+  const treatmentsQuery = useQuery({
+    queryKey: [TREATMENTS_KEY, activeUnidadeId, appUser?.uid],
+    queryFn: () => osTreatmentService.getRecent(activeUnidadeId),
+    enabled: !!appUser?.uid && !needUnidade,
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  const treatments = useMemo(() => treatmentsQuery.data ?? [], [treatmentsQuery.data]);
+  const treatmentMap = useMemo(() => treatmentsByOs(treatments), [treatments]);
+  const [tab, setTab] = useState("painel");
+  const [focus, setFocus] = useState<(Drill & { n: number }) | undefined>();
+  const drill = (d: Drill) => { setFocus(f => ({ ...d, n: (f?.n ?? 0) + 1 })); setTab("fila"); };
+  // O clique no painel costuma vir do meio da página: volta para o topo da fila aberta.
+  const topRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = topRef.current;
+    if (!focus || !el) return;
+    // Só na vertical: scrollIntoView também rolaria para o lado quando a barra do topo é mais larga que a tela.
+    window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 64), left: window.scrollX, behavior: "smooth" });
+  }, [focus]);
   const loading = isLoading || isLoadingSmartOs;
 
   // Filtros do GSPN: valem para as duas visões.
   const [filters, setFilters] = useState<OrderFilters>({});
 
   const queue = useMemo(() => buildQueue(orders, launchedOrders, routes, deliveryRoutes), [orders, launchedOrders, routes, deliveryRoutes]);
-  const queueRows = useMemo(() => queue.filter(r => matchesOrderFilters(filters, r)), [queue, filters]);
+  const queueRows = useMemo(() => trackRows(queue.filter(r => matchesOrderFilters(filters, r)), treatmentMap), [queue, filters, treatmentMap]);
+  const summary = useMemo(() => trackingSummary(queueRows, treatments), [queueRows, treatments]);
   const technicianName = useCallback((id: string) => technicians.find(t => t.id === id)?.name, [technicians]);
 
   // ---- Datas das rotas x GSPN ----
@@ -65,7 +93,7 @@ export default function ConferenciaOsPage() {
   };
 
   return (
-    <div className="flex flex-col gap-4 p-4 sm:p-6">
+    <div ref={topRef} className="flex flex-col gap-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold">Conferência de OS</h1>
@@ -100,13 +128,22 @@ export default function ConferenciaOsPage() {
       )}
 
       {!error && !needUnidade && (
-        <Tabs defaultValue="fila">
+        <Tabs value={tab} onValueChange={setTab}>
+          {treatmentsQuery.error && (
+            <p className="mb-2 text-sm text-amber-700 dark:text-amber-400">
+              Não foi possível ler as tratativas ({(treatmentsQuery.error as Error).message}). Confira se a migration <code>58_os_treatments.sql</code> foi rodada.
+            </p>
+          )}
           <TabsList>
+            <TabsTrigger value="painel">Painel</TabsTrigger>
             <TabsTrigger value="fila">O que fazer</TabsTrigger>
             <TabsTrigger value="datas">Datas das rotas{differentDates > 0 ? ` (${differentDates})` : ""}</TabsTrigger>
           </TabsList>
-          <TabsContent value="fila" className="mt-4">
-            <QueueView rows={queueRows} isLoading={loading} technicianName={technicianName} />
+          <TabsContent value="painel" className="mt-4">
+            <TrackingPanel summary={summary} treatments={treatments} isLoading={loading} onDrill={drill} />
+          </TabsContent>
+          <TabsContent value="fila" className="mt-4" forceMount hidden={tab !== "fila"}>
+            <QueueView rows={queueRows} isLoading={loading} technicianName={technicianName} treatments={treatmentMap} focus={focus} />
           </TabsContent>
           <TabsContent value="datas" className="mt-4">
             <DatesView rows={dateRows} isLoading={loading} hasStops={stopsToCheck.length > 0} />
