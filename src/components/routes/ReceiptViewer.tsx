@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { asJpegDownload } from "@/lib/imageCompression";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { routeExpenseService, isPdfPath } from "@/services/supabase/routeExpenseService";
 
@@ -31,6 +33,34 @@ export function ReceiptViewer({ paths, title, onClose }: { paths: string[] | nul
   }, [path]);
 
   const many = list.length > 1;
+  const { toast } = useToast();
+  const [downloading, setDownloading] = useState(false);
+
+  // Baixa o arquivo (o link assinado abre na aba em vez de baixar). Foto WebP/PNG sai em JPEG; PDF sai como está.
+  const download = async () => {
+    if (!url || !path) return;
+    setDownloading(true);
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const base = (path.split("/").pop() || "comprovante").replace(/\.\w+$/, "").slice(0, 8);
+      const ext = (path.split(".").pop() || "jpg").toLowerCase();
+      const file = await asJpegDownload(await res.blob(), `comprovante${many ? `-${index + 1}` : ""}-${base}.${ext}`);
+      const blobUrl = URL.createObjectURL(file.blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = file.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(blobUrl);
+    } catch (e) {
+      console.error("Erro ao baixar o comprovante:", e);
+      toast({ variant: "destructive", title: "Não foi possível baixar o comprovante" });
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <Dialog open={list.length > 0} onOpenChange={o => !o && onClose()}>
@@ -59,9 +89,14 @@ export function ReceiptViewer({ paths, title, onClose }: { paths: string[] | nul
             </div>
           ) : <span />}
           {url && (
-            <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
-              <ExternalLink className="h-3 w-3" /> Abrir em outra aba
-            </a>
+            <div className="flex items-center gap-3">
+              <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
+                <ExternalLink className="h-3 w-3" /> Abrir em outra aba
+              </a>
+              <Button type="button" size="sm" className="gap-1" onClick={download} disabled={downloading}>
+                {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Baixar {isPdfPath(path) ? "PDF" : "imagem"}
+              </Button>
+            </div>
           )}
         </div>
       </DialogContent>
