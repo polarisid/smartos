@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { format } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, CheckCircle2, ChevronDown, ClipboardList, Copy, FileSpreadsheet, LayoutList, Loader2, MapPin, MessageCircle, Phone, Route as RouteIcon, Search, Table2, Truck, X } from "lucide-react";
+import { ArrowDown, CheckCircle2, ChevronDown, ClipboardCheck, ClipboardList, Copy, FileSpreadsheet, LayoutList, Loader2, MapPin, MessageCircle, Phone, Route as RouteIcon, Search, Table2, Truck, X } from "lucide-react";
 import { AnimatedNumber } from "@/components/motion/AnimatedNumber";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -382,7 +382,7 @@ function Row({ row, showQueue, checked, expanded, onCheck, onExpand, onCopy, onT
             {phones.find(isMobile) && (
               <Button asChild variant="outline" size="icon" className="h-9 w-9 text-emerald-600"><a href={whatsappHref(phones.find(isMobile)!, greeting(row))} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="Abrir WhatsApp com a saudação escrita"><MessageCircle /></a></Button>
             )}
-            <Button variant="outline" size="icon" className="h-9 w-9" onClick={onTreat} aria-label="Registrar tratativa" title="Registrar tratativa"><ClipboardList /></Button>
+            <Button variant="outline" size="icon" className={cn("h-9 w-9", row.contact.last && contactTone(row.contact))} onClick={onTreat} aria-label="Registrar tratativa" title={row.contact.last ? "Ver ou registrar tratativa" : "Registrar tratativa"}>{row.contact.last ? <ClipboardCheck /> : <ClipboardList />}</Button>
             <Button variant="ghost" size="icon" className="h-9 w-9" onClick={onExpand} aria-expanded={expanded} aria-label="Detalhes">
               <ChevronDown className={cn("transition-transform", expanded && "rotate-180")} />
             </Button>
@@ -420,21 +420,59 @@ function Row({ row, showQueue, checked, expanded, onCheck, onExpand, onCopy, onT
   );
 }
 
-/** Última tratativa em uma linha, com destaque para retorno vencido e OS parada. */
+/** Quando foi a tratativa, sem deixar dúvida: "hoje às 14:32", "ontem às 09:10", "há 4 dias (11/12 às 16:05)". */
+function treatedWhen(at: Date, daysSince: number | null): string {
+  const hour = format(at, "HH:mm");
+  if (daysSince === 0) return `hoje às ${hour}`;
+  if (daysSince === 1) return `ontem às ${hour}`;
+  return `há ${daysSince} dias (${format(at, "dd/MM")} às ${hour})`;
+}
+
+/** Tom da tratativa: verde = baixada/finalizada, azul = em dia, âmbar = parada ou nunca tratada. */
+function contactTone(contact: ContactState): string {
+  if (contact.last?.kind === "finalizada") return "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
+  if (contact.stale) return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
+  return "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300";
+}
+
+/** Última tratativa em destaque: o que foi feito, quando (dia e hora), por quem e a observação. */
 function ContactLine({ contact, compact }: { contact: ContactState; compact?: boolean }) {
   const { last, daysSince, due, stale } = contact;
-  const when = daysSince === 0 ? "hoje" : daysSince === 1 ? "ontem" : `há ${daysSince} dias`;
-  return (
-    <p className={cn("flex flex-wrap items-center gap-x-1.5 text-xs", compact ? "" : "pt-0.5")}>
-      {last ? (
-        <span className={cn("min-w-0 truncate", stale ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")} title={last.note}>
-          <ClipboardList className="mr-1 inline h-3 w-3" />{treatmentLabel(last.kind)} {when}{last.createdByName && !compact ? ` · ${last.createdByName}` : ""}{last.note && !compact ? ` — ${last.note}` : ""}
+  const Icon = last ? ClipboardCheck : ClipboardList;
+  const dueBadge = due && <Badge className="h-5 shrink-0 bg-red-600/15 px-1.5 text-[11px] text-red-700 hover:bg-red-600/15 dark:text-red-400">Retornar {isoToBr(last!.nextContactDate)}</Badge>;
+
+  if (!last && !stale) return compact ? <span className="text-xs text-muted-foreground">—</span> : null;
+
+  if (compact) {
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        <span className={cn("inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium", contactTone(contact))} title={last ? [treatedWhen(last.createdAt, daysSince), last.createdByName, last.note].filter(Boolean).join(" · ") : undefined}>
+          <Icon className="h-3 w-3 shrink-0" />
+          <span className="truncate">{last ? `${treatmentLabel(last.kind)} · ${daysSince === 0 ? "hoje" : daysSince === 1 ? "ontem" : `${daysSince} d`}` : "Nunca tratada"}</span>
         </span>
-      ) : stale ? (
-        <span className="text-amber-700 dark:text-amber-400"><ClipboardList className="mr-1 inline h-3 w-3" />Nunca tratada</span>
-      ) : compact ? <span className="text-muted-foreground">—</span> : null}
-      {due && <Badge className="h-5 bg-red-600/15 px-1.5 text-[11px] text-red-700 hover:bg-red-600/15 dark:text-red-400">Retornar {isoToBr(last!.nextContactDate)}</Badge>}
-    </p>
+        {dueBadge}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-start gap-1.5 pt-1">
+      <div className={cn("min-w-0 max-w-full rounded-lg border px-2.5 py-1.5 text-xs", contactTone(contact))}>
+        {last ? (
+          <>
+            <p className="flex flex-wrap items-center gap-x-1.5 font-semibold">
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              {treatmentLabel(last.kind)}
+              <span className="font-normal opacity-90">· {treatedWhen(last.createdAt, daysSince)}{last.createdByName ? ` · ${last.createdByName}` : ""}</span>
+            </p>
+            {last.note && <p className="mt-0.5 line-clamp-2 pl-5 opacity-90">{last.note}</p>}
+          </>
+        ) : (
+          <p className="flex items-center gap-1.5 font-semibold"><Icon className="h-3.5 w-3.5" /> Nunca tratada</p>
+        )}
+      </div>
+      {dueBadge}
+    </div>
   );
 }
 
@@ -495,7 +533,7 @@ function CompactTable({ rows, showQueue, selected, sort, onSort, onCheck, onCopy
                 <TableCell className="whitespace-nowrap px-2 py-1.5 text-xs tabular-nums">{r.visitIso ? isoToBr(r.visitIso) : "—"}</TableCell>
                 <TableCell className={cn("whitespace-nowrap px-2 py-1.5 text-right text-xs tabular-nums", (r.lateDays ?? 0) > 0 && "font-semibold text-red-700 dark:text-red-400")}>{(r.lateDays ?? 0) > 0 ? `${r.lateDays} d` : "—"}</TableCell>
                 <TableCell className={cn("whitespace-nowrap px-2 py-1.5 text-right text-xs tabular-nums", r.age === "31_mais" && "font-semibold")}>{r.agingDays != null ? `${r.agingDays} d` : "—"}</TableCell>
-                <TableCell className="max-w-[220px] px-2 py-1.5"><ContactLine contact={r.contact} compact /></TableCell>
+                <TableCell className="min-w-[260px] px-2 py-1.5"><ContactLine contact={r.contact} compact /></TableCell>
                 <TableCell className="whitespace-nowrap px-2 py-1.5 text-right">
                   {mobile && (
                     <Button asChild variant="ghost" size="icon" className="h-7 w-7 text-emerald-600"><a href={whatsappHref(mobile, greeting(r))} target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" title="Abrir WhatsApp"><MessageCircle /></a></Button>
