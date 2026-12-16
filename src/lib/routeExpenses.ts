@@ -18,7 +18,8 @@ export type RouteExpense = {
     description?: string;
     /** Fotos/PDFs do comprovante (o primeiro é o principal). Gastos antigos têm só um. */
     receiptPaths: string[];
-    /** Chaves de NFC-e lidas no QR Code dos comprovantes, no celular (migration 59). */
+    /** Chaves de NFC-e/NF-e dos comprovantes, lidas no celular ou na análise do admin (migration 59).
+     *  Vazio = analisado e sem nota fiscal; ausente = ainda não analisado. */
     receiptNfce?: Array<{ key: string; url?: string }>;
     createdBy?: string;
     createdByName?: string;

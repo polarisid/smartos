@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { describeAccessKey, formatAccessKey, type NfceRef } from "@/lib/nfceKey";
-import { readNfceFromPhoto } from "@/lib/qrDecode";
+import { readNfceFromImage, readNfceFromPdf, readNfceFromPhoto } from "@/lib/qrDecode";
 
 export type NfceRead = { state: "lendo" } | { state: "ok"; ref: NfceRef } | { state: "nao" };
 
@@ -88,5 +89,70 @@ export function NfceInfoLine({ refs, compact }: { refs: Array<{ key: string; url
         </p>
       ))}
     </div>
+  );
+}
+
+export type ReceiptFile = { blob: Blob; pdf: boolean };
+type AnalysisState = { state: "parado" } | { state: "lendo" } | { state: "erro"; message: string };
+
+/**
+ * Admin: lê a nota nos arquivos já guardados do comprovante (QR Code da foto ou texto do PDF)
+ * e grava o resultado. `auto`: roda sozinho ao abrir, quando o comprovante ainda não foi analisado.
+ * Não achar nota também é gravado ("sem nota fiscal"), para não ler de novo toda vez; "Ler de novo" refaz.
+ */
+export function useReceiptAnalysis({ auto, loadFiles, save }: {
+  auto: boolean;
+  loadFiles: () => Promise<ReceiptFile[]>;
+  save: (refs: NfceRef[]) => Promise<void>;
+}) {
+  const [status, setStatus] = useState<AnalysisState>({ state: "parado" });
+  const started = useRef(false);
+
+  const run = async () => {
+    setStatus({ state: "lendo" });
+    try {
+      const files = await loadFiles();
+      const found = new Map<string, NfceRef>();
+      for (const f of files) {
+        const ref = await (f.pdf ? readNfceFromPdf(f.blob) : readNfceFromImage(f.blob)).catch(() => null);
+        if (ref && !found.has(ref.key)) found.set(ref.key, ref);
+      }
+      await save([...found.values()]);
+      setStatus({ state: "parado" });
+    } catch (e: any) {
+      console.error("Erro ao ler a nota do comprovante:", e);
+      setStatus({ state: "erro", message: e?.message || "Não foi possível ler o comprovante." });
+    }
+  };
+
+  useEffect(() => {
+    if (auto && !started.current) { started.current = true; void run(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto]);
+
+  return { status, run };
+}
+
+/** Linha do admin: a nota achada, "sem nota fiscal", ou lendo; com o botão para ler de novo. */
+export function ReceiptAnalysisLine({ refs, checked, status, onRetry, compact }: {
+  refs: NfceRef[] | undefined; checked: boolean; status: AnalysisState; onRetry: () => void; compact?: boolean;
+}) {
+  if (status.state === "lendo") {
+    return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Procurando a nota fiscal no comprovante...</p>;
+  }
+  const retry = (
+    <Button type="button" size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={onRetry}>
+      <RefreshCw className="h-3 w-3" /> Ler de novo
+    </Button>
+  );
+  if (status.state === "erro") {
+    return <p className="flex flex-wrap items-center gap-1.5 text-xs text-destructive"><AlertTriangle className="h-3.5 w-3.5" /> {status.message} {retry}</p>;
+  }
+  if (refs?.length) return <div className="grid gap-1"><NfceInfoLine refs={refs} compact={compact} /></div>;
+  if (!checked) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+      <AlertTriangle className="h-3.5 w-3.5" /> Sem nota fiscal: não achei QR Code nem chave de acesso no comprovante. Confira na foto. {retry}
+    </p>
   );
 }

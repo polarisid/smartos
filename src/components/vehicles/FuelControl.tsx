@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { AlertTriangle, Camera, CheckCircle2, Loader2, MapPin, PlusCircle, ScanSearch, Trash2, XCircle } from "lucide-react";
-import { NfceInfoLine } from "@/components/NfceStatus";
+import { ReceiptAnalysisLine, useReceiptAnalysis } from "@/components/NfceStatus";
+import { findAccessKey } from "@/lib/nfceKey";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -167,6 +168,26 @@ function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
   const [busy, setBusy] = useState(false);
   const read = log.aiReading;
 
+  // Nota fiscal do cupom: se o celular não leu o QR, lê agora na foto guardada (QR Code ou código de barras da DANFE).
+  const [nfce, setNfce] = useState({ ref: log.receiptNfce, checked: !!log.receiptNfceChecked || !!log.receiptNfce });
+  const analysis = useReceiptAnalysis({
+    auto: !nfce.checked && !!log.receiptPath,
+    loadFiles: async () => {
+      if (!log.receiptPath) return [];
+      const res = await fetch(await vehicleService.getFuelPhotoUrl(log.receiptPath), { cache: "no-store" });
+      if (!res.ok) throw new Error("Não foi possível abrir a foto do cupom.");
+      return [{ blob: await res.blob(), pdf: false }];
+    },
+    save: async refs => {
+      // Sem QR Code: vale a chave impressa que a IA já leu na conferência (sem custo extra), se o dígito verificador bater.
+      const aiKey = findAccessKey(log.aiReading?.receipt?.documentKey);
+      const ref = refs[0] ?? (aiKey ? { key: aiKey } : undefined);
+      await vehicleService.setFuelReceiptNfce(log.id, ref ?? null);
+      setNfce({ ref, checked: true });
+      onChanged();
+    },
+  });
+
   const save = async (status: "aprovado" | "reprovado") => {
     const odo = Math.round(toDec(odometer));
     const lit = toDec(liters);
@@ -250,7 +271,9 @@ function ReviewDialog({ log, vehicle, who, flags, onClose, onChanged }: {
             <Photo path={log.receiptPath} label="Cupom / NF" />
           </div>
         )}
-        <NfceInfoLine refs={log.receiptNfce ? [log.receiptNfce] : undefined} />
+        {log.receiptPath && (
+          <ReceiptAnalysisLine refs={nfce.ref ? [nfce.ref] : undefined} checked={nfce.checked} status={analysis.status} onRetry={() => void analysis.run()} />
+        )}
 
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1">

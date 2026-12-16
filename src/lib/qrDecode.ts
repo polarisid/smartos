@@ -3,7 +3,7 @@
 // Tenta em tamanhos diferentes: QR pequeno no cupom precisa da foto grande; foto enorme é lenta e às vezes
 // o jsQR acha melhor numa versão reduzida.
 
-import { nfceFromQr, type NfceRef } from "./nfceKey";
+import { findAccessKey, nfceFromQr, type NfceRef } from "./nfceKey";
 
 type Detector = { detect: (src: ImageBitmapSource) => Promise<Array<{ rawValue: string }>> };
 
@@ -78,4 +78,27 @@ export async function readNfceFromPhoto(photo: Blob): Promise<NfceRef | null> {
     if (ref) return ref;
   }
   return null;
+}
+
+/** Foto guardada do comprovante -> chave pelo QR Code. (O código de barras da DANFE não é lido: o leitor do navegador
+ *  só acha o código em recorte justo, e na foto inteira falhava; a chave impressa fica com a IA.) */
+export const readNfceFromImage = readNfceFromPhoto;
+
+/** PDF do comprovante (DANFE, NFC-e por e-mail) -> chave, pelo texto das 2 primeiras páginas. */
+export async function readNfceFromPdf(pdf: Blob): Promise<NfceRef | null> {
+  const { pdfjs } = await import("react-pdf");
+  pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await pdf.arrayBuffer()) }).promise;
+  try {
+    let text = "";
+    for (let n = 1; n <= Math.min(2, doc.numPages); n++) {
+      const content = await (await doc.getPage(n)).getTextContent();
+      text += " " + content.items.map((i: any) => ("str" in i ? i.str : "")).join(" ");
+      const key = findAccessKey(text);
+      if (key) return { key };
+    }
+    return null;
+  } finally {
+    void doc.destroy();
+  }
 }

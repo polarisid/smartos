@@ -5,12 +5,17 @@ import { ChevronLeft, ChevronRight, Download, ExternalLink, Loader2 } from "luci
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { asJpegDownload } from "@/lib/imageCompression";
+import { ReceiptAnalysisLine, useReceiptAnalysis } from "@/components/NfceStatus";
+import type { NfceRef } from "@/lib/nfceKey";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { routeExpenseService, isPdfPath } from "@/services/supabase/routeExpenseService";
 
 // Abre as fotos e PDFs do comprovante (bucket privado: o link é assinado e dura 1 hora).
 // Com mais de um arquivo, mostra "1 de 3" e botões para passar de um para o outro.
-export function ReceiptViewer({ paths, title, onClose }: { paths: string[] | null; title?: string; onClose: () => void }) {
+/** Admin: gasto cujos comprovantes têm a nota fiscal procurada ao abrir (QR Code da foto ou texto do PDF). */
+export type ReceiptNfceTarget = { expenseId: string; refs?: NfceRef[]; onSaved: () => void };
+
+export function ReceiptViewer({ paths, title, onClose, nfce }: { paths: string[] | null; title?: string; onClose: () => void; nfce?: ReceiptNfceTarget }) {
   const [index, setIndex] = useState(0);
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +74,7 @@ export function ReceiptViewer({ paths, title, onClose }: { paths: string[] | nul
           <DialogTitle>{many ? `Comprovante ${index + 1} de ${list.length}` : "Comprovante"}</DialogTitle>
           <DialogDescription>{title || "Foto ou PDF enviado no lançamento do gasto."}</DialogDescription>
         </DialogHeader>
+        {nfce && list.length > 0 && <ExpenseNfce key={nfce.expenseId} target={nfce} paths={list} />}
         <div className="flex min-h-[200px] items-center justify-center overflow-auto rounded-md bg-muted">
           {error ? (
             <p className="p-6 text-center text-sm text-destructive">{error}</p>
@@ -102,4 +108,23 @@ export function ReceiptViewer({ paths, title, onClose }: { paths: string[] | nul
       </DialogContent>
     </Dialog>
   );
+}
+
+// Fica num componente à parte (com key = gasto) para a leitura automática rodar uma vez por gasto aberto.
+function ExpenseNfce({ target, paths }: { target: ReceiptNfceTarget; paths: string[] }) {
+  const [state, setState] = useState({ refs: target.refs, checked: target.refs !== undefined });
+  const analysis = useReceiptAnalysis({
+    auto: !state.checked,
+    loadFiles: () => Promise.all(paths.map(async p => {
+      const res = await fetch(await routeExpenseService.getReceiptUrl(p), { cache: "no-store" });
+      if (!res.ok) throw new Error("Não foi possível abrir o comprovante.");
+      return { blob: await res.blob(), pdf: isPdfPath(p) };
+    })),
+    save: async refs => {
+      await routeExpenseService.setReceiptNfce(target.expenseId, refs);
+      setState({ refs, checked: true });
+      target.onSaved();
+    },
+  });
+  return <ReceiptAnalysisLine refs={state.refs} checked={state.checked} status={analysis.status} onRetry={() => void analysis.run()} />;
 }

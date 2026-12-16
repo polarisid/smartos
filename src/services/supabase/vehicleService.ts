@@ -83,7 +83,8 @@ const fuelLogFromDb = (row: any): VehicleFuelLog => ({
   panelPath: row.panel_path ?? undefined,
   panelAfterPath: row.panel_after_path ?? undefined,
   receiptPath: row.receipt_path ?? undefined,
-  receiptNfce: row.receipt_nfce?.key ? row.receipt_nfce : undefined,
+  receiptNfce: row.receipt_nfce?.key ? { key: row.receipt_nfce.key, ...(row.receipt_nfce.url ? { url: row.receipt_nfce.url } : {}) } : undefined,
+  receiptNfceChecked: row.receipt_nfce != null,
   photoTimes: row.photo_times ?? undefined,
   justification: row.justification ?? undefined,
   aiReading: row.ai_reading ?? undefined,
@@ -274,6 +275,13 @@ export const vehicleService = {
    * Conferência do admin: decisão e, se preciso, correção dos números. .select: a RLS barra sem dar erro
    * (0 linhas), e aqui isso vira erro.
    */
+  /** Admin: grava a nota achada no cupom (ou {"checked": true} = analisado, sem nota fiscal). */
+  async setFuelReceiptNfce(id: string, ref: { key: string; url?: string } | null): Promise<void> {
+    const { data, error } = await supabase.from('vehicle_fuel_logs').update({ receipt_nfce: ref ?? { checked: true } } as any).eq('id', id).select('id');
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('A nota não foi gravada (sem permissão ou abastecimento removido).');
+  },
+
   async reviewFuelLog(id: string, patch: {
     status: 'aprovado' | 'reprovado' | null; note?: string; byName?: string;
     odometerKm?: number; liters?: number; totalValue?: number;

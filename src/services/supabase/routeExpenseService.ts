@@ -26,7 +26,7 @@ const fromRow = (r: any): RouteExpense => ({
   date: String(r.expense_date).slice(0, 10),
   description: r.description ?? undefined,
   receiptPaths: receiptPathsOf(r.receipt_paths, r.receipt_path),
-  receiptNfce: Array.isArray(r.receipt_nfce) && r.receipt_nfce.length ? r.receipt_nfce.filter((n: any) => n?.key) : undefined,
+  receiptNfce: Array.isArray(r.receipt_nfce) ? r.receipt_nfce.filter((n: any) => n?.key) : undefined,
   createdBy: r.created_by ?? undefined,
   createdByName: r.created_by_name ?? undefined,
   createdAt: new Date(r.created_at),
@@ -120,6 +120,13 @@ export const routeExpenseService = {
     const { data, error } = await supabase.from("route_expenses").update(row as any).eq("id", id).select("id");
     if (error) throw error;
     if (!data || data.length === 0) throw new Error("A alteração não foi salva (sem permissão ou gasto removido).");
+  },
+
+  /** Admin: grava as notas achadas nos comprovantes ([] = analisado, sem nota fiscal). */
+  async setReceiptNfce(id: string, refs: Array<{ key: string; url?: string }>): Promise<void> {
+    const { data, error } = await supabase.from("route_expenses").update({ receipt_nfce: refs } as any).eq("id", id).select("id");
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error("A nota não foi gravada (sem permissão ou gasto removido).");
   },
 
   // Marca/desmarca o comprovante como "Usado" (migração 35).
