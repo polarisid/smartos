@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Loader2, MessageCircle, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,10 +8,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/context/AuthContext";
 import { useRouteConfirmationTemplate } from "@/hooks/queries";
+import { useServiceTypes } from "@/hooks/useServiceTypes";
 import { useToast } from "@/hooks/use-toast";
 import type { RouteStop } from "@/lib/data";
 import { formatPhone, isMobile, parsePhones, whatsappHref } from "@/lib/externalOrders";
-import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAME, DEFAULT_COLLECTION_TEMPLATE, VISIT_KIND_LABEL, buildConfirmationMessage, chatwootTemplateValues, messageStatusOf, pendingMarkers, templateRows, visitKindOf, type VisitKind } from "@/lib/routeConfirmation";
+import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAMES, DEFAULT_COLLECTION_TEMPLATE, VISIT_KIND_LABEL, buildConfirmationMessage, chatwootTemplateValues, messageStatusOf, pendingMarkers, templateRows, visitKindOf, type VisitKind } from "@/lib/routeConfirmation";
 import { chatwootService } from "@/services/chatwootService";
 import { ExternalOrderError, externalOrderService } from "@/services/externalOrderService";
 import { cn } from "@/lib/utils";
@@ -60,7 +61,11 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
   const { activeUnidadeId, appUser } = useAuth();
   const { toast } = useToast();
   const [edited, setEdited] = useState<string | null>(null);
-  const [kind, setKind] = useState<VisitKind>(() => visitKindOf(stop));
+  const types = useServiceTypes(useMemo(() => [stop], [stop]));
+  const serviceType = types.of(stop);
+  // Sem escolha feita, vale o sugerido (RH ou parada de coleta = coleta/troca).
+  const [chosenKind, setKind] = useState<VisitKind | null>(null);
+  const kind = chosenKind ?? visitKindOf(stop, serviceType);
   const [opened, setOpened] = useState(false);
   const [sending, setSending] = useState(false);
   const [sentDirect, setSentDirect] = useState(false);
@@ -171,7 +176,7 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
 
   const manualRows = (
     <div className="space-y-1.5">
-      <p className="text-xs text-muted-foreground">Modelo <span className="font-mono break-all">{kind === "coleta" ? COLLECTION_TEMPLATE_NAME : CHATWOOT_TEMPLATE_NAME}</span></p>
+      <p className="text-xs text-muted-foreground">Modelo <span className="font-mono break-all">{kind === "coleta" ? COLLECTION_TEMPLATE_NAMES[0] : CHATWOOT_TEMPLATE_NAME}</span>{kind === "coleta" && <> (se ainda não estiver aprovado, <span className="font-mono break-all">{COLLECTION_TEMPLATE_NAMES[1]}</span>)</>}</p>
       {mobiles.map(p => (
         <CopyRow key={p} label="Telefone" value={formatPhone(p)} onCopy={() => copy(`+55${p}`, "Telefone copiado")} />
       ))}
@@ -190,7 +195,7 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
         <DialogHeader>
           <DialogTitle>Confirmação de visita · OS {os}</DialogTitle>
           <DialogDescription>
-            {stop.consumerName || "Cliente sem nome"}. Envie pelo modelo do Chatwoot ou abra o WhatsApp com o texto pronto.
+            {stop.consumerName || "Cliente sem nome"}{serviceType ? ` · serviço ${serviceType}` : ""}. Envie pelo modelo do Chatwoot ou abra o WhatsApp com o texto pronto.
           </DialogDescription>
         </DialogHeader>
 
@@ -226,7 +231,7 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
             ))}
           </div>
           {kind === "coleta" && (
-            <p className="text-xs text-muted-foreground">O modelo de coleta/troca pede para separar o produto, a nota fiscal e os acessórios. Ele não tem o botão Confirmar.</p>
+            <p className="text-xs text-muted-foreground">O modelo de coleta/troca pede para separar o produto, a nota fiscal e os acessórios.</p>
           )}
         </div>
 
@@ -250,7 +255,7 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
                 <p className="text-xs text-destructive">Preencha a data da visita e o turno na parada para enviar.</p>
               )}
               {mobiles.map(p => (
-                <Button key={p} type="button" className="w-full" disabled={!date || !period || sending || sentDirect} onClick={() => sendDirect(p)}>
+                <Button key={p} type="button" className="w-full" disabled={!date || !period || types.loading || sending || sentDirect} onClick={() => sendDirect(p)}>
                   {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : sentDirect ? <Check className="mr-2 h-4 w-4" /> : <Send className="mr-2 h-4 w-4" />}
                   {sentDirect ? (direct.data.testPhone ? "Teste enviado para" : "Enviada para") : status === "none" ? "Enviar agora para" : "Enviar de novo para"} {sentDirect && direct.data.testPhone ? testTargets : formatPhone(p)}
                 </Button>

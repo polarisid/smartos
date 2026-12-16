@@ -223,3 +223,8 @@ test("celular digitado à mão: só um celular válido, somado aos da base", () 
     assert.deepEqual(lib.withManualPhone({ phones: ["79999990000"], raw: "x" }, "79999990000").phones, ["79999990000"]);
     assert.deepEqual(fixo.phones, ["7933330000"]);
 });
+
+test("roteirizar da nuvem: a parada leva o tipo de serviço do GSPN", () => {
+    assert.equal(lib.gspnRowToStop({ service_order_no: "1", service_type: "RH" }).ts, "RH");
+    assert.equal(lib.gspnRowToStop({ service_order_no: "1" }).ts, "");
+});

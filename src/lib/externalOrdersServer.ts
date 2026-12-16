@@ -122,7 +122,7 @@ export async function fetchOpenOrders(table: string): Promise<OpenOrder[]> {
     });
 }
 
-const STOP_COLUMNS = `service_order_no, asc_job_no, nome_cliente, cidade, bairro, estado, cep, model, pending_aging_days, request_date, asc_last_appointment_date, col_1st_visit_date, in_out_warranty_flag, service_product_code, service_product_description, status_comment, ${PART_COLUMNS}`;
+const STOP_COLUMNS = `service_order_no, service_type, asc_job_no, nome_cliente, cidade, bairro, estado, cep, model, pending_aging_days, request_date, asc_last_appointment_date, col_1st_visit_date, in_out_warranty_flag, service_product_code, service_product_description, status_comment, ${PART_COLUMNS}`;
 
 /** As OS abertas já no formato de parada de rota (peças, data da visita...), para montar rota a partir do GSPN. Chave = número da OS. */
 export async function fetchOpenStops(table: string): Promise<Record<string, RouteStop>> {

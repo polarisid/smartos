@@ -126,3 +126,26 @@ test("coleta/troca: o envio registrado aparece no mini chat com o texto de colet
     const there = { id: 9, at: "2026-12-16T12:00:05Z", from: "empresa", author: null, text: only.text };
     assert.deepEqual(lib.withVisitSend([there], send), [{ ...there, visit: true }]);
 });
+
+test("coleta/troca: o modelo com botão só entra depois de aprovado", async () => {
+    const lib = loadTs("src/lib/chatwoot.ts");
+    const config = { url: "https://chat.exemplo", accountId: "5", token: "t", templateName: "x", language: "pt_BR", testPhone: null, testPhones: [], inboxId: 25 };
+    const nameSentWith = async status => {
+        let name = null;
+        const fetchImpl = async (url, init) => {
+            let data = {};
+            if (url.endsWith("/inboxes/25")) data = { message_templates: [
+                { name: "_coleta_troca_simultanea_", status: "APPROVED", language: "pt_BR" },
+                { name: "coleta_troca_confirmacao", status, language: "pt_BR" },
+            ] };
+            else if (url.includes("/contacts/search")) data = { payload: [{ id: 7, phone_number: "+5579999990000", contact_inboxes: [{ inbox: { id: 25 }, source_id: "s" }] }] };
+            else if (url.endsWith("/contacts/7/conversations")) data = { payload: [{ id: 31, inbox_id: 25, status: "open" }] };
+            else if (url.endsWith("/conversations/31/messages")) name = JSON.parse(init.body).template_params.name;
+            return { ok: true, status: 200, json: async () => data };
+        };
+        await lib.sendVisitTemplate(config, { phone: "79999990000", name: "Maria", kind: "coleta", variables: ["4176", "20/12/2026", "tarde"] }, fetchImpl);
+        return name;
+    };
+    assert.equal(await nameSentWith("PENDING"), "_coleta_troca_simultanea_");
+    assert.equal(await nameSentWith("APPROVED"), "coleta_troca_confirmacao");
+});

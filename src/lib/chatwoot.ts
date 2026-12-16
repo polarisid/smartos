@@ -1,7 +1,7 @@
 // Envio da confirmação de visita pela API do Chatwoot. SÓ para código de servidor (rotas /api):
 // o token de acesso nunca pode ir para o navegador. O fetch é injetável para testar sem rede.
 
-import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAME, chatwootTemplateContent, sameTemplateName, templateVariables, unpackPeriod, type VisitKind } from "./routeConfirmation";
+import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAMES, chatwootTemplateContent, sameTemplateName, templateVariables, unpackPeriod, type VisitKind } from "./routeConfirmation";
 import { parseTestPhones } from "./campaigns";
 
 export type ChatwootServer = { url: string; accountId: string; token: string; templateName: string; language: string; testPhone: string | null; testPhones: string[] };
@@ -95,12 +95,13 @@ async function findOrCreateContact(config: ChatwootConfig, fetchImpl: Fetch, pho
 /** Nome do modelo de coleta/troca aprovado na caixa da unidade. */
 async function collectionTemplateName(config: ChatwootConfig, fetchImpl: Fetch): Promise<string> {
     const inbox = await request(config, fetchImpl, `/inboxes/${config.inboxId}`);
-    const found = (Array.isArray(inbox?.message_templates) ? inbox.message_templates : []).find((t: any) =>
-        sameTemplateName(t?.name, COLLECTION_TEMPLATE_NAME)
-        && String(t?.status || "").toUpperCase() === "APPROVED"
-        && (!t?.language || t.language === config.language));
-    if (!found) throw new ChatwootError("O modelo de coleta/troca não está aprovado na caixa de WhatsApp desta unidade.");
-    return String(found.name);
+    const approved = (Array.isArray(inbox?.message_templates) ? inbox.message_templates : []).filter((t: any) =>
+        String(t?.status || "").toUpperCase() === "APPROVED" && (!t?.language || t.language === config.language));
+    for (const wanted of COLLECTION_TEMPLATE_NAMES) {
+        const found = approved.find((t: any) => sameTemplateName(t?.name, wanted));
+        if (found) return String(found.name);
+    }
+    throw new ChatwootError("O modelo de coleta/troca não está aprovado na caixa de WhatsApp desta unidade.");
 }
 
 /** Envia o modelo de agendamento (visita ou coleta/troca) para o celular. Usa a conversa em aberto da caixa; sem ela, abre uma. */

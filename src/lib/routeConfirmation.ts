@@ -3,6 +3,7 @@
 
 import type { RouteStop } from "./data";
 import { fillVisitTemplate } from "./routePlanning";
+import { normalizeOs } from "./externalOrders";
 
 /** Chave do modelo em `configs` (template_routeConfirmation). */
 export const CONFIRMATION_TEMPLATE_ID = "routeConfirmation";
@@ -73,17 +74,27 @@ export type VisitKind = "visita" | "coleta";
 
 export const VISIT_KIND_LABEL: Record<VisitKind, string> = { visita: "Visita técnica", coleta: "Coleta ou troca" };
 
-/** Modelo aprovado de coleta/troca. O nome muda de caixa para caixa só nos "_" das pontas: comparar com sameTemplateName. */
-export const COLLECTION_TEMPLATE_NAME = "_coleta_troca_simultanea_";
+/**
+ * Modelos de coleta/troca, do preferido para o reserva: vale o primeiro que estiver aprovado na caixa da unidade. O
+ * primeiro tem o botão Confirmar; o outro é o antigo, sem botão. Os dois têm o mesmo texto e as mesmas variáveis.
+ * O nome pode mudar de caixa para caixa nos "_" das pontas: comparar com sameTemplateName.
+ */
+export const COLLECTION_TEMPLATE_NAMES = ["coleta_troca_confirmacao", "_coleta_troca_simultanea_"];
 
 export function sameTemplateName(a: unknown, b: unknown): boolean {
     const key = (v: unknown) => String(v ?? "").replace(/^_+|_+$/g, "");
     return !!key(a) && key(a) === key(b);
 }
 
-/** Aviso sugerido para a parada. Dá para trocar na hora de enviar. */
-export function visitKindOf(stop: Pick<RouteStop, "stopType">): VisitKind {
-    return stop.stopType === "coleta" ? "coleta" : "visita";
+/** Tipo de serviço da parada (IH, RH...): o da própria parada (coluna TS); vazio, o do GSPN (por número de OS). */
+export function serviceTypeOf(stop: Pick<RouteStop, "serviceOrder" | "ts">, gspn?: Record<string, string>): string {
+    const own = String(stop.ts || "").trim();
+    return (own || String(gspn?.[normalizeOs(stop.serviceOrder)] || "").trim()).toUpperCase();
+}
+
+/** Aviso sugerido para a parada: coleta/troca quando o serviço é RH ou a parada é de coleta. Dá para trocar na hora de enviar. */
+export function visitKindOf(stop: Pick<RouteStop, "stopType"> & { ts?: string }, serviceType: string | undefined = stop.ts): VisitKind {
+    return stop.stopType === "coleta" || String(serviceType || "").trim().toUpperCase() === "RH" ? "coleta" : "visita";
 }
 
 /** Variáveis {{1}}, {{2}}... na ordem do modelo: o de coleta/troca não tem a OS. */

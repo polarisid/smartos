@@ -80,3 +80,13 @@ test("coleta/troca: modelo sugerido, variáveis e registro do envio", () => {
     assert.deepEqual(lib.unpackPeriod(null), { kind: "visita", period: null });
     assert.match(lib.chatwootTemplateContent(["123", "20/12/2026", "tarde"], "coleta"), /coleta\/troca está agendada para o dia 20\/12\/2026, no período da tarde/);
 });
+
+test("coleta/troca é automática no serviço RH; o tipo vem da parada ou do GSPN", () => {
+    const lib = loadTs("src/lib/routeConfirmation.ts");
+    assert.equal(lib.visitKindOf({ stopType: "padrao", ts: " rh " }), "coleta");
+    assert.equal(lib.visitKindOf({ stopType: "padrao", ts: "IH" }), "visita");
+    assert.equal(lib.visitKindOf({ stopType: "coleta", ts: "IH" }), "coleta");
+    assert.equal(lib.serviceTypeOf({ serviceOrder: "4176", ts: "ih" }, { "4176": "RH" }), "IH");
+    assert.equal(lib.serviceTypeOf({ serviceOrder: "004176", ts: "" }, { "4176": "RH" }), "RH");
+    assert.equal(lib.serviceTypeOf({ serviceOrder: "4176", ts: "" }), "");
+});

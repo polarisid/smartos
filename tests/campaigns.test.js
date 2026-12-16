@@ -202,3 +202,24 @@ test("coleta/troca: campanha com o modelo da caixa e duas variáveis", async () 
     assert.equal(body.template.name, "_agendamento_visita_reparo_");
     assert.equal(body.variables.length, 3);
 });
+
+test("coleta/troca: a campanha prefere o modelo com botão e ignora o que está em análise", async () => {
+    const lib = loadTs("src/lib/campaigns.ts");
+    const config = { url: "https://campanhas.exemplo/api/v1", apiKey: "chave-botao", templateName: "x", language: "pt_BR", testPhone: null, testPhones: [] };
+    const nameSentWith = async status => {
+        let name = null;
+        const fetchImpl = async (url, init) => {
+            if (init.method === "POST") { name = JSON.parse(init.body).template.name; return { ok: true, status: 201, json: async () => ({ campaignId: "c1", status: "queued", valid: 1 }) }; }
+            return { ok: true, status: 200, json: async () => [
+                { name: "_coleta_troca_simultanea_", language: "pt_BR", headerType: "text", variablesCount: 2 },
+                { name: "coleta_troca_confirmacao", language: "pt_BR", headerType: "text", variablesCount: 2, ...(status ? { status } : {}) },
+            ] };
+        };
+        lib.clearTemplateCache();
+        await lib.sendVisitCampaign(config, { inboxId: 25, unidadeId: "u1", phone: "79999990000", name: "Maria", kind: "coleta", variables: ["4176", "20/12/2026", "tarde"] }, { fetchImpl });
+        return name;
+    };
+    assert.equal(await nameSentWith("PENDING"), "_coleta_troca_simultanea_");
+    assert.equal(await nameSentWith("APPROVED"), "coleta_troca_confirmacao");
+    assert.equal(await nameSentWith(null), "coleta_troca_confirmacao");
+});

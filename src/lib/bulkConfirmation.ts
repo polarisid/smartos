@@ -3,7 +3,7 @@
 
 import type { RouteStop } from "./data";
 import { isMobile, parsePhones } from "./externalOrders";
-import { chatwootTemplateValues, messageStatusOf, visitKindOf, type VisitKind } from "./routeConfirmation";
+import { chatwootTemplateValues, messageStatusOf, serviceTypeOf, visitKindOf, type VisitKind } from "./routeConfirmation";
 
 export type BulkPhone = { telefone: string | null; telefones: string[] } | null | undefined;
 
@@ -14,6 +14,8 @@ export type BulkRow = {
     phone: string | null;
     date: string;
     period: string;
+    /** Tipo de serviço (IH, RH...); "" = não informado. */
+    serviceType: string;
     /** Aviso sugerido pela parada (visita técnica ou coleta/troca). */
     kind: VisitKind;
     /** Por que fica de fora; null = pode enviar. */
@@ -30,7 +32,7 @@ export const BULK_SKIP_LABEL: Record<NonNullable<BulkRow["skip"]>, string> = {
 };
 
 /** Linhas do envio em massa, na ordem da rota. `phones` = telefones por OS (undefined = ainda carregando). */
-export function bulkRows(stops: RouteStop[], phones: Record<string, BulkPhone>): BulkRow[] {
+export function bulkRows(stops: RouteStop[], phones: Record<string, BulkPhone>, typeOf: (stop: RouteStop) => string = serviceTypeOf): BulkRow[] {
     const seen = new Set<string>();
     return stops.map(stop => {
         const os = String(stop.serviceOrder || "").trim();
@@ -39,6 +41,7 @@ export function bulkRows(stops: RouteStop[], phones: Record<string, BulkPhone>):
         const list = data ? parsePhones(data.telefones?.length ? data.telefones.join(" / ") : data.telefone) : [];
         const phone = list.find(isMobile) ?? null;
         const status = messageStatusOf(stop);
+        const serviceType = typeOf(stop);
         const skip: BulkRow["skip"] =
             stop.isReallocated ? "realocada"
             : seen.has(os) ? "repetida"
@@ -48,6 +51,6 @@ export function bulkRows(stops: RouteStop[], phones: Record<string, BulkPhone>):
             : !phone ? "sem_celular"
             : null;
         seen.add(os);
-        return { os, name: stop.consumerName || "", phone, date: date || "", period: period || "", kind: visitKindOf(stop), skip };
+        return { os, name: stop.consumerName || "", phone, date: date || "", period: period || "", serviceType, kind: visitKindOf(stop, serviceType), skip };
     }).filter(r => r.os);
 }

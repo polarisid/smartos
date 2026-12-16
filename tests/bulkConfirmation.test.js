@@ -36,3 +36,9 @@ test("envio em massa: só quem ainda não recebeu, com celular e data", () => {
     assert.equal(rows[0].date, "14/12/2026");
     assert.equal(rows[0].period, "manhã");
 });
+
+test("envio em massa: cada linha traz o tipo de serviço e o modelo sugerido", () => {
+    const stops = [{ ...base, serviceOrder: "1", ts: "IH" }, { ...base, serviceOrder: "2", ts: "RH" }, { ...base, serviceOrder: "3", ts: "" }];
+    assert.deepEqual(bulkRows(stops, {}).map(r => [r.serviceType, r.kind]), [["IH", "visita"], ["RH", "coleta"], ["", "visita"]]);
+    assert.deepEqual(bulkRows(stops, {}, s => s.ts || "RH").map(r => r.kind), ["visita", "coleta", "coleta"]);
+});

@@ -2,7 +2,7 @@
 // SÓ para código de servidor (rotas /api): a chave nunca pode ir para o navegador nem para o log.
 // fetch e espera são injetáveis para testar sem rede.
 
-import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAME, sameTemplateName, templateVariables, type VisitKind } from "./routeConfirmation";
+import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAMES, sameTemplateName, templateVariables, type VisitKind } from "./routeConfirmation";
 
 export const CAMPAIGNS_DEFAULT_URL = "https://campanhas.allybot.com.br/api/v1";
 
@@ -122,7 +122,7 @@ async function request(config: CampaignServer, path: string, deps: CampaignDeps,
     throw last ?? new CampaignError("A API de campanhas não respondeu.", "NETWORK");
 }
 
-export type CampaignTemplate = { name: string; language: string; headerType: string; variablesCount: number };
+export type CampaignTemplate = { name: string; language: string; headerType: string; variablesCount: number; status?: string };
 
 /** Cache curto da lista de modelos por caixa (a API pede para descobrir em vez de fixar sem conferir). */
 const templateCache = new Map<string, { at: number; list: CampaignTemplate[] }>();
@@ -175,8 +175,11 @@ export async function sendVisitCampaign(
 ): Promise<CampaignSent> {
     const kind = input.kind ?? "visita";
     const collection = kind === "coleta";
-    const template = (await inboxTemplates(config, input.inboxId, deps))
-        .find(t => (collection ? sameTemplateName(t.name, COLLECTION_TEMPLATE_NAME) : t.name === config.templateName) && (!t.language || t.language === config.language));
+    const usable = (await inboxTemplates(config, input.inboxId, deps))
+        .filter(t => (!t.language || t.language === config.language) && (!t.status || String(t.status).toUpperCase() === "APPROVED"));
+    const template = collection
+        ? COLLECTION_TEMPLATE_NAMES.map(name => usable.find(t => sameTemplateName(t.name, name))).find(Boolean)
+        : usable.find(t => t.name === config.templateName);
     if (!template) throw new CampaignError(collection ? "O modelo de coleta/troca não está aprovado na caixa de WhatsApp desta unidade." : MESSAGES.TEMPLATE_NOT_FOUND, "TEMPLATE_NOT_FOUND", 422);
     const expected = collection ? "2 (data e período)" : "3 (OS, data e período)";
     if (template.variablesCount !== (collection ? 2 : 3)) {

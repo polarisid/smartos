@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/context/AuthContext";
+import { useServiceTypes } from "@/hooks/useServiceTypes";
 import { useToast } from "@/hooks/use-toast";
 import type { RouteStop } from "@/lib/data";
 import { BULK_SKIP_LABEL, bulkRows } from "@/lib/bulkConfirmation";
@@ -53,7 +54,8 @@ function BulkDialog({ stops, onSent, onClose }: { stops: RouteStop[]; onSent: (s
     retry: false,
   });
 
-  const rows = useMemo(() => bulkRows(snapshot, phones.data || {}), [snapshot, phones.data]);
+  const types = useServiceTypes(snapshot);
+  const rows = useMemo(() => bulkRows(snapshot, phones.data || {}, types.of), [snapshot, phones.data, types.of]);
   const sendable = rows.filter(r => !r.skip);
   const [picked, setPicked] = useState<Set<string> | null>(null);
   useEffect(() => { if (phones.data && picked === null) setPicked(new Set(sendable.map(r => r.os))); }, [phones.data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -108,11 +110,11 @@ function BulkDialog({ stops, onSent, onClose }: { stops: RouteStop[]; onSent: (s
         <DialogHeader>
           <DialogTitle>Confirmar visita de todos da rota</DialogTitle>
           <DialogDescription>
-            Envia o modelo do WhatsApp para cada cliente marcado, um por vez: visita técnica ou coleta/troca (confira em cada linha). Quem já recebeu, já confirmou ou não tem celular fica de fora.
+            Envia o modelo do WhatsApp para cada cliente marcado, um por vez: coleta/troca nos serviços RH e nas paradas de coleta, visita técnica nos demais (dá para trocar em cada linha). Quem já recebeu, já confirmou ou não tem celular fica de fora.
           </DialogDescription>
         </DialogHeader>
 
-        {direct.isLoading || phones.isLoading ? (
+        {direct.isLoading || phones.isLoading || types.loading ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Buscando telefones e conferindo o envio...</p>
         ) : direct.data?.reason === "no_unit" ? (
           <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">Selecione uma unidade no topo para ver os clientes e enviar.</p>
@@ -138,7 +140,14 @@ function BulkDialog({ stops, onSent, onClose }: { stops: RouteStop[]; onSent: (s
                   <label key={`${r.os}-${i}`} className={cn("flex items-start gap-2.5 px-2.5 py-2", can ? "cursor-pointer" : "opacity-60")}>
                     <Checkbox className="mt-0.5" checked={can && !!picked?.has(r.os)} disabled={!can || running || done} onCheckedChange={(v) => toggle(r.os, v === true)} />
                     <div className="min-w-0 flex-1">
-                      <p><span className="font-mono font-semibold">{r.os}</span> · {r.name || "Cliente sem nome"}</p>
+                      <p>
+                        <span className="font-mono font-semibold">{r.os}</span> · {r.name || "Cliente sem nome"}
+                        <span title="Tipo de serviço" className={cn("ml-1.5 inline-block rounded border px-1.5 text-[10px] font-semibold",
+                          r.serviceType === "RH" ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+                            : r.serviceType ? "border-primary/30 bg-primary/10 text-primary" : "text-muted-foreground")}>
+                          {r.serviceType || "sem tipo"}
+                        </span>
+                      </p>
                       <p className="text-muted-foreground">
                         {r.skip ? BULK_SKIP_LABEL[r.skip] : `${formatPhone(r.phone!)} · ${r.date}, ${r.period}`}
                       </p>
@@ -171,7 +180,7 @@ function BulkDialog({ stops, onSent, onClose }: { stops: RouteStop[]; onSent: (s
             <Button type="button" variant="outline" onClick={onClose}>{done ? "Fechar" : "Cancelar"}</Button>
           )}
           {!done && (
-            <Button type="button" onClick={run} disabled={running || !configured || chosen.length === 0}>
+            <Button type="button" onClick={run} disabled={running || !configured || types.loading || chosen.length === 0}>
               {running ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
               {running ? "Enviando..." : test ? `Enviar ${chosen.length} teste(s)` : `Enviar para ${chosen.length} cliente(s)`}
             </Button>

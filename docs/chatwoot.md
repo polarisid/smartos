@@ -78,9 +78,9 @@ Precisa da migration `57_os_manual_phones.sql` no Supabase.
 
 ## Coleta ou troca de produto
 
-A janela de envio tem a escolha **Visita técnica** ou **Coleta ou troca**. Parada do tipo Coleta já abre em "Coleta ou troca"; em "Confirmar todos" o tipo aparece em cada linha e dá para trocar.
+A janela de envio tem a escolha **Visita técnica** ou **Coleta ou troca**. Serviço **RH** (coluna TS da parada ou, se vazia, o tipo de serviço no GSPN) e parada do tipo Coleta já abrem em "Coleta ou troca"; em "Confirmar todos" o tipo aparece em cada linha e dá para trocar.
 
-Coleta/troca usa o modelo `coleta_troca_simultanea` aprovado na caixa da unidade (o SmartOS acha o nome com ou sem `_` nas pontas). Ele tem duas variáveis: `{{1}}` data e `{{2}}` período. Se a caixa não tiver o modelo, o envio é recusado com aviso. O modelo não tem o botão Confirmar: a parada só se confirma sozinha se o cliente responder "sim", "ok"...
+Coleta/troca usa o modelo `coleta_troca_confirmacao` (com o botão Confirmar) e, enquanto ele não estiver aprovado na caixa da unidade, o antigo `coleta_troca_simultanea` (sem botão). O SmartOS escolhe sozinho a cada envio e acha o nome com ou sem `_` nas pontas. Os dois têm duas variáveis: `{{1}}` data e `{{2}}` período. Se a caixa não tiver nenhum dos dois aprovado, o envio é recusado com aviso.
 
 ## Como funciona
 

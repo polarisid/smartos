@@ -309,7 +309,7 @@ export function gspnRowToStop(row: Record<string, unknown>): RouteStop {
         tat: text("pending_aging_days"),
         requestDate: text("request_date"),
         firstVisitDate: isoToBr(visitIso),
-        ts: "",
+        ts: text("service_type"),
         warrantyType: text("in_out_warranty_flag"),
         productType: text("service_product_description") || text("service_product_code"),
         statusComment: text("status_comment"),
