@@ -94,3 +94,35 @@ test("erros: token recusado não envia; falha no envio avisa que pode ter saído
     });
     await assert.rejects(sendVisitTemplate(config, input, broken.fetchImpl), e => e.maybeSent === true);
 });
+
+test("coleta/troca: usa o modelo aprovado na caixa, com data e período", async () => {
+    const lib = loadTs("src/lib/chatwoot.ts");
+    const config = { url: "https://chat.exemplo", accountId: "5", token: "t", templateName: "_agendamento_visita_reparo_", language: "pt_BR", testPhone: null, testPhones: [], inboxId: 24 };
+    const calls = [];
+    const fake = templates => async (url, init) => {
+        calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+        let data = {};
+        if (url.endsWith("/inboxes/24")) data = { message_templates: templates };
+        else if (url.includes("/contacts/search")) data = { payload: [{ id: 7, phone_number: "+5579999990000", contact_inboxes: [{ inbox: { id: 24 }, source_id: "s" }] }] };
+        else if (url.endsWith("/contacts/7/conversations")) data = { payload: [{ id: 31, inbox_id: 24, status: "open" }] };
+        return { ok: true, status: 200, json: async () => data };
+    };
+    const input = { phone: "79999990000", name: "Maria", kind: "coleta", variables: ["4176", "20/12/2026", "tarde"] };
+    await lib.sendVisitTemplate(config, input, fake([{ name: "coleta_troca_simultanea_", status: "APPROVED", language: "pt_BR" }]));
+    const sent = calls.find(c => c.url.endsWith("/conversations/31/messages")).body;
+    assert.equal(sent.template_params.name, "coleta_troca_simultanea_");
+    assert.deepEqual(sent.template_params.processed_params, { "1": "20/12/2026", "2": "tarde" });
+
+    calls.length = 0;
+    await assert.rejects(lib.sendVisitTemplate(config, input, fake([{ name: "coleta_troca_simultanea_", status: "REJECTED", language: "pt_BR" }])), /não está aprovado/);
+    assert.equal(calls.length, 1, "sem o modelo, não cria contato nem envia");
+});
+
+test("coleta/troca: o envio registrado aparece no mini chat com o texto de coleta", () => {
+    const lib = loadTs("src/lib/chatwoot.ts");
+    const send = { os: "4176", date: "20/12/2026", period: "coleta|tarde", sentAt: "2026-12-16T12:00:00Z" };
+    const [only] = lib.withVisitSend([], send);
+    assert.match(only.text, /coleta\/troca está agendada para o dia 20\/12\/2026, no período da tarde/);
+    const there = { id: 9, at: "2026-12-16T12:00:05Z", from: "empresa", author: null, text: only.text };
+    assert.deepEqual(lib.withVisitSend([there], send), [{ ...there, visit: true }]);
+});

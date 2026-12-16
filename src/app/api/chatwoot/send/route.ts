@@ -5,7 +5,7 @@ import { CampaignError, campaignConfig, sendVisitCampaign } from '@/lib/campaign
 import { getUnitDisparosKey } from '@/lib/disparosKeyServer';
 import { recordVisitSend } from '@/lib/visitConfirmationsServer';
 import { isMobile } from '@/lib/externalOrders';
-import { CHATWOOT_INBOX_CONFIG_ID, parseInboxId } from '@/lib/routeConfirmation';
+import { CHATWOOT_INBOX_CONFIG_ID, packPeriod, parseInboxId, type VisitKind } from '@/lib/routeConfirmation';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getPhonesCached, isExternalConfigured, tableForUnidade } from '@/lib/externalOrdersServer';
 
@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST { serviceOrder, phone, date, period, customerName?, unidadeId? }  (unidadeId só vale para master)
+// POST { serviceOrder, phone, date, period, kind?, customerName?, unidadeId? }  (kind: 'visita' ou 'coleta'; unidadeId só vale para master)
 // Envia o modelo de agendamento. O celular precisa estar cadastrado na OS (do outro sistema ou adicionado à mão por
 // admin/master): não manda para número avulso vindo da tela.
 export async function POST(req: NextRequest) {
@@ -63,6 +63,7 @@ export async function POST(req: NextRequest) {
     const phone = String(body.phone ?? '').replace(/\D/g, '');
     const date = text(body.date);
     const period = text(body.period);
+    const kind: VisitKind = body.kind === 'coleta' ? 'coleta' : 'visita';
     if (!os || !date || !period) return NextResponse.json({ error: 'Informe a OS, a data e o período.' }, { status: 400 });
 
     const unidadeId = unidadeFor(auth.caller, body.unidadeId);
@@ -84,18 +85,18 @@ export async function POST(req: NextRequest) {
     // Guarda o envio para a resposta do cliente achar a OS. Falha aqui não desfaz o envio (que já saiu).
     const record = async (phones: string[], extra: { campaignId?: string; conversationId?: number }, test: boolean) => {
       try {
-        await recordVisitSend(auth.admin, phones.map(p => ({ unidadeId, serviceOrder: os, phone: p, inboxId, date, period, test, sentBy: auth.caller.userId, ...extra })));
+        await recordVisitSend(auth.admin, phones.map(p => ({ unidadeId, serviceOrder: os, phone: p, inboxId, date, period: packPeriod(kind, period), test, sentBy: auth.caller.userId, ...extra })));
       } catch (e) {
         console.error('chatwoot/send: envio não registrado:', e instanceof Error ? e.message : e);
       }
     };
     if (campaign) {
-      const result = await sendVisitCampaign(campaign, { inboxId, unidadeId, phone, name, variables: [os, date, period] });
+      const result = await sendVisitCampaign(campaign, { inboxId, unidadeId, phone, name, kind, variables: [os, date, period] });
       const test = !!campaign.testPhone;
       if (!result.duplicated) await record(test ? campaign.testPhones : [phone], { campaignId: result.campaignId }, test);
       return NextResponse.json({ ...result, test });
     }
-    const result = await sendVisitTemplate({ ...chatwoot!, inboxId }, { phone, name, variables: [os, date, period] });
+    const result = await sendVisitTemplate({ ...chatwoot!, inboxId }, { phone, name, kind, variables: [os, date, period] });
     const test = !!chatwoot!.testPhone;
     await record([test ? chatwoot!.testPhone! : phone], { conversationId: result.conversationId }, test);
     return NextResponse.json({ ...result, test });

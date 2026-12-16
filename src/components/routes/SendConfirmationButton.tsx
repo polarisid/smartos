@@ -11,7 +11,7 @@ import { useRouteConfirmationTemplate } from "@/hooks/queries";
 import { useToast } from "@/hooks/use-toast";
 import type { RouteStop } from "@/lib/data";
 import { formatPhone, isMobile, parsePhones, whatsappHref } from "@/lib/externalOrders";
-import { CHATWOOT_TEMPLATE_NAME, buildConfirmationMessage, chatwootTemplateValues, messageStatusOf, pendingMarkers } from "@/lib/routeConfirmation";
+import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAME, DEFAULT_COLLECTION_TEMPLATE, VISIT_KIND_LABEL, buildConfirmationMessage, chatwootTemplateValues, messageStatusOf, pendingMarkers, templateRows, visitKindOf, type VisitKind } from "@/lib/routeConfirmation";
 import { chatwootService } from "@/services/chatwootService";
 import { ExternalOrderError, externalOrderService } from "@/services/externalOrderService";
 import { cn } from "@/lib/utils";
@@ -60,6 +60,7 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
   const { activeUnidadeId, appUser } = useAuth();
   const { toast } = useToast();
   const [edited, setEdited] = useState<string | null>(null);
+  const [kind, setKind] = useState<VisitKind>(() => visitKindOf(stop));
   const [opened, setOpened] = useState(false);
   const [sending, setSending] = useState(false);
   const [sentDirect, setSentDirect] = useState(false);
@@ -110,7 +111,8 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
     retry: false,
   });
 
-  const built = template.data ? buildConfirmationMessage(template.data, stop) : null;
+  const templateText = kind === "coleta" ? DEFAULT_COLLECTION_TEMPLATE : template.data;
+  const built = templateText ? buildConfirmationMessage(templateText, stop) : null;
   const message = edited ?? built?.message ?? "";
   const markers = pendingMarkers(message);
   const data = phoneQuery.data;
@@ -138,7 +140,7 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
     setSending(true);
     setSendError(null);
     try {
-      const { test, campaignId: id, duplicated } = await chatwootService.sendVisit({ serviceOrder: os, phone, date, period, customerName: stop.consumerName, unidadeId: activeUnidadeId });
+      const { test, campaignId: id, duplicated } = await chatwootService.sendVisit({ serviceOrder: os, phone, date, period, kind, customerName: stop.consumerName, unidadeId: activeUnidadeId });
       setSentDirect(true);
       if (id) setCampaignId(id);
       // No teste o cliente não recebe nada: a parada não muda.
@@ -158,13 +160,22 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
     }
   };
 
+  const chooseKind = (next: VisitKind) => {
+    if (next === kind) return;
+    setKind(next);
+    // Outro aviso: o texto volta a ser o do modelo e o envio fica liberado de novo.
+    setEdited(null);
+    setSentDirect(false);
+    setSendError(null);
+  };
+
   const manualRows = (
     <div className="space-y-1.5">
-      <p className="text-xs text-muted-foreground">Modelo <span className="font-mono break-all">{CHATWOOT_TEMPLATE_NAME}</span></p>
+      <p className="text-xs text-muted-foreground">Modelo <span className="font-mono break-all">{kind === "coleta" ? COLLECTION_TEMPLATE_NAME : CHATWOOT_TEMPLATE_NAME}</span></p>
       {mobiles.map(p => (
         <CopyRow key={p} label="Telefone" value={formatPhone(p)} onCopy={() => copy(`+55${p}`, "Telefone copiado")} />
       ))}
-      {values.map(v => (
+      {templateRows(stop, kind).map(v => (
         <CopyRow key={v.variable} label={`{{${v.variable}}} ${v.label}`} value={v.value} onCopy={() => copy(v.value, `${v.label} copiado(a)`)} />
       ))}
       <Button type="button" variant="outline" size="sm" className="w-full" onClick={markSent} disabled={status !== "none" || sending}>
@@ -205,6 +216,20 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
           </p>
         )}
 
+        <div className="space-y-1.5">
+          <div role="radiogroup" aria-label="Tipo de mensagem" className="grid grid-cols-2 gap-1 rounded-md border p-1">
+            {(Object.keys(VISIT_KIND_LABEL) as VisitKind[]).map(k => (
+              <button key={k} type="button" role="radio" aria-checked={k === kind} disabled={sending} onClick={() => chooseKind(k)}
+                className={cn("rounded px-2 py-1.5 text-xs font-medium transition-colors disabled:opacity-50", k === kind ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
+                {VISIT_KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+          {kind === "coleta" && (
+            <p className="text-xs text-muted-foreground">O modelo de coleta/troca pede para separar o produto, a nota fiscal e os acessórios. Ele não tem o botão Confirmar.</p>
+          )}
+        </div>
+
         <section className="space-y-2 rounded-md border p-2.5">
           <h3 className="text-sm font-semibold">Pelo Chatwoot</h3>
           {phoneQuery.isSuccess && (mobiles.length === 0 || data?.manual) && (
@@ -220,7 +245,7 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
                 </p>
               )}
               {date && period ? (
-                <p className="text-xs">Modelo de agendamento para <strong>{date}</strong>, período: <strong>{period}</strong>.</p>
+                <p className="text-xs">{kind === "coleta" ? "Modelo de coleta/troca" : "Modelo de visita técnica"} para <strong>{date}</strong>, período: <strong>{period}</strong>.</p>
               ) : (
                 <p className="text-xs text-destructive">Preencha a data da visita e o turno na parada para enviar.</p>
               )}
@@ -265,9 +290,9 @@ function ConfirmationDialog({ stop, os, onSent, onClose }: { stop: RouteStop; os
 
         <h3 className="text-sm font-semibold">Ou pelo WhatsApp, com texto comum</h3>
 
-        {template.isLoading ? (
+        {kind === "visita" && template.isLoading ? (
           <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando modelo...</p>
-        ) : template.isError ? (
+        ) : kind === "visita" && template.isError ? (
           <p className="text-xs text-destructive">
             Não foi possível carregar o modelo de mensagem. <button type="button" className="underline" onClick={() => template.refetch()}>Tentar de novo</button>
           </p>

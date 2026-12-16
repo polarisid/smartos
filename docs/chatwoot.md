@@ -76,6 +76,12 @@ Precisa da migration `57_os_manual_phones.sql` no Supabase.
 | `{{2}}` | Data da visita da parada |
 | `{{3}}` | Turno: `manhã`, `tarde` ou `manhã ou tarde (horário comercial)` |
 
+## Coleta ou troca de produto
+
+A janela de envio tem a escolha **Visita técnica** ou **Coleta ou troca**. Parada do tipo Coleta já abre em "Coleta ou troca"; em "Confirmar todos" o tipo aparece em cada linha e dá para trocar.
+
+Coleta/troca usa o modelo `coleta_troca_simultanea` aprovado na caixa da unidade (o SmartOS acha o nome com ou sem `_` nas pontas). Ele tem duas variáveis: `{{1}}` data e `{{2}}` período. Se a caixa não tiver o modelo, o envio é recusado com aviso. O modelo não tem o botão Confirmar: a parada só se confirma sozinha se o cliente responder "sim", "ok"...
+
 ## Como funciona
 
 1. Procura o contato pelo celular (aceita cadastro com ou sem o nono dígito); sem ele, cria.

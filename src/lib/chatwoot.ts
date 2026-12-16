@@ -1,7 +1,7 @@
 // Envio da confirmação de visita pela API do Chatwoot. SÓ para código de servidor (rotas /api):
 // o token de acesso nunca pode ir para o navegador. O fetch é injetável para testar sem rede.
 
-import { CHATWOOT_TEMPLATE_NAME, chatwootTemplateContent } from "./routeConfirmation";
+import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAME, chatwootTemplateContent, sameTemplateName, templateVariables, unpackPeriod, type VisitKind } from "./routeConfirmation";
 import { parseTestPhones } from "./campaigns";
 
 export type ChatwootServer = { url: string; accountId: string; token: string; templateName: string; language: string; testPhone: string | null; testPhones: string[] };
@@ -92,22 +92,36 @@ async function findOrCreateContact(config: ChatwootConfig, fetchImpl: Fetch, pho
     return { contactId: contact.id, sourceId: linked?.source_id || digits };
 }
 
-/** Envia o modelo de agendamento para o celular (DDD + número). Usa a conversa em aberto da caixa; sem ela, abre uma. */
+/** Nome do modelo de coleta/troca aprovado na caixa da unidade. */
+async function collectionTemplateName(config: ChatwootConfig, fetchImpl: Fetch): Promise<string> {
+    const inbox = await request(config, fetchImpl, `/inboxes/${config.inboxId}`);
+    const found = (Array.isArray(inbox?.message_templates) ? inbox.message_templates : []).find((t: any) =>
+        sameTemplateName(t?.name, COLLECTION_TEMPLATE_NAME)
+        && String(t?.status || "").toUpperCase() === "APPROVED"
+        && (!t?.language || t.language === config.language));
+    if (!found) throw new ChatwootError("O modelo de coleta/troca não está aprovado na caixa de WhatsApp desta unidade.");
+    return String(found.name);
+}
+
+/** Envia o modelo de agendamento (visita ou coleta/troca) para o celular. Usa a conversa em aberto da caixa; sem ela, abre uma. */
 export async function sendVisitTemplate(
     config: ChatwootConfig,
-    input: { phone: string; name: string; variables: [string, string, string] },
+    input: { phone: string; name: string; kind?: VisitKind; variables: [string, string, string] },
     fetchImpl: Fetch = fetch,
 ): Promise<{ conversationId: number }> {
+    const kind = input.kind ?? "visita";
+    // Antes de criar contato ou conversa: sem o modelo na caixa, não mexe em nada.
+    const templateName = kind === "coleta" ? await collectionTemplateName(config, fetchImpl) : config.templateName;
     const phone = config.testPhone ?? input.phone;
     const { contactId, sourceId } = await findOrCreateContact(config, fetchImpl, phone, config.testPhone ? "Teste SmartOS" : input.name);
     const message = {
-        content: chatwootTemplateContent(input.variables),
+        content: chatwootTemplateContent(input.variables, kind),
         template_params: {
-            name: config.templateName,
+            name: templateName,
             category: "UTILITY",
             language: config.language,
             // Formato simples {"1": ...}: é o das versões antigas, e as novas convertem sozinhas.
-            processed_params: { "1": input.variables[0], "2": input.variables[1], "3": input.variables[2] },
+            processed_params: Object.fromEntries(templateVariables(kind, input.variables).map((value, i) => [String(i + 1), value])),
         },
     };
     const open = list(await request(config, fetchImpl, `/contacts/${contactId}/conversations`))
@@ -193,13 +207,17 @@ export async function conversationMessages(config: ChatwootConfig, conversationI
 export function withVisitSend(messages: ChatMessage[], send: { os: string; date: string | null; period: string | null; sentAt: string } | null): ChatMessage[] {
     if (!send) return messages;
     const sentMs = Date.parse(send.sentAt);
-    const isOurs = (m: ChatMessage) => m.from === "empresa" && (m.visit || (m.text.includes(`OS ${send.os}`) && m.text.includes("Para confirmar")));
+    const { kind, period } = unpackPeriod(send.period);
+    const looksLikeIt = (text: string) => kind === "coleta"
+        ? text.includes("coleta/troca está agendada") && (!send.date || text.includes(send.date))
+        : text.includes(`OS ${send.os}`) && text.includes("Para confirmar");
+    const isOurs = (m: ChatMessage) => m.from === "empresa" && (m.visit || looksLikeIt(m.text));
     const out = messages.map(m => (isOurs(m) ? { ...m, visit: true } : m));
     // A mesma confirmação já está lá (o Chatwoot grava com a hora do envio; folga de 2 min).
     if (out.some(m => isOurs(m) && Number.isFinite(sentMs) && Date.parse(m.at) >= sentMs - 120000)) return out;
     const pending: ChatMessage = {
         id: 0, at: send.sentAt, from: "empresa", author: null, visit: true, pending: true,
-        text: chatwootTemplateContent([send.os, send.date || "(data)", send.period || "(período)"]),
+        text: chatwootTemplateContent([send.os, send.date || "(data)", period || "(período)"], kind),
     };
     return [...out, pending].sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id);
 }

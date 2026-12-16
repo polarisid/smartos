@@ -179,3 +179,26 @@ test("modo de teste com vários números: a campanha vai para todos; um inválid
     assert.deepEqual(calls[1].body.contacts.map(c => c.phone), ["5598987132829", "5511951796700"]);
     assert.ok(!JSON.stringify(calls).includes("79999990000"));
 });
+
+test("coleta/troca: campanha com o modelo da caixa e duas variáveis", async () => {
+    const lib = loadTs("src/lib/campaigns.ts");
+    const config = { url: "https://campanhas.exemplo/api/v1", apiKey: "chave-coleta", templateName: "_agendamento_visita_reparo_", language: "pt_BR", testPhone: null, testPhones: [] };
+    let body = null;
+    const fetchImpl = async (url, init) => {
+        if (init.method === "POST") { body = JSON.parse(init.body); return { ok: true, status: 201, json: async () => ({ campaignId: "c1", status: "queued", valid: 1 }) }; }
+        return { ok: true, status: 200, json: async () => [
+            { name: "_agendamento_visita_reparo_", language: "pt_BR", headerType: "text", variablesCount: 3 },
+            { name: "coleta_troca_simultanea_", language: "pt_BR", headerType: "text", variablesCount: 2 },
+        ] };
+    };
+    lib.clearTemplateCache();
+    const input = { inboxId: 24, unidadeId: "u1", phone: "79999990000", name: "Maria", variables: ["4176", "20/12/2026", "tarde"] };
+    const result = await lib.sendVisitCampaign(config, { ...input, kind: "coleta" }, { fetchImpl });
+    assert.equal(body.template.name, "coleta_troca_simultanea_");
+    assert.deepEqual(body.variables, [{ position: 1, value: "20/12/2026" }, { position: 2, value: "tarde" }]);
+    assert.match(body.name, /^Confirmação de visita \(coleta\/troca\) OS 4176$/);
+    const visita = await lib.sendVisitCampaign(config, input, { fetchImpl });
+    assert.notEqual(result.externalId, visita.externalId, "visita e coleta no mesmo dia são envios diferentes");
+    assert.equal(body.template.name, "_agendamento_visita_reparo_");
+    assert.equal(body.variables.length, 3);
+});

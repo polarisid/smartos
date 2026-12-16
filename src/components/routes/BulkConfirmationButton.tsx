@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { RouteStop } from "@/lib/data";
 import { BULK_SKIP_LABEL, bulkRows } from "@/lib/bulkConfirmation";
 import { formatPhone } from "@/lib/externalOrders";
+import { VISIT_KIND_LABEL, type VisitKind } from "@/lib/routeConfirmation";
 import { cn } from "@/lib/utils";
 import { chatwootService } from "@/services/chatwootService";
 import { ExternalOrderError, externalOrderService } from "@/services/externalOrderService";
@@ -57,6 +58,9 @@ function BulkDialog({ stops, onSent, onClose }: { stops: RouteStop[]; onSent: (s
   const [picked, setPicked] = useState<Set<string> | null>(null);
   useEffect(() => { if (phones.data && picked === null) setPicked(new Set(sendable.map(r => r.os))); }, [phones.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = sendable.filter(r => picked?.has(r.os));
+  // Aviso de cada cliente: começa pelo tipo da parada e dá para trocar na lista.
+  const [kinds, setKinds] = useState<Record<string, VisitKind>>({});
+  const kindOf = (r: { os: string; kind: VisitKind }) => kinds[r.os] ?? r.kind;
 
   const [outcome, setOutcome] = useState<Record<string, Outcome>>({});
   const [running, setRunning] = useState(false);
@@ -75,7 +79,7 @@ function BulkDialog({ stops, onSent, onClose }: { stops: RouteStop[]; onSent: (s
       if (stopRef.current) break;
       setOutcome(o => ({ ...o, [r.os]: { state: "sending" } }));
       try {
-        const res = await chatwootService.sendVisit({ serviceOrder: r.os, phone: r.phone!, date: r.date, period: r.period, customerName: r.name, unidadeId: activeUnidadeId });
+        const res = await chatwootService.sendVisit({ serviceOrder: r.os, phone: r.phone!, date: r.date, period: r.period, kind: kindOf(r), customerName: r.name, unidadeId: activeUnidadeId });
         if (!res.test) onSentRef.current(r.os);
         ok++;
         setOutcome(o => ({ ...o, [r.os]: { state: "ok", note: res.test ? "teste enviado" : res.duplicated ? "já tinha sido enviada" : "enviada" } }));
@@ -104,7 +108,7 @@ function BulkDialog({ stops, onSent, onClose }: { stops: RouteStop[]; onSent: (s
         <DialogHeader>
           <DialogTitle>Confirmar visita de todos da rota</DialogTitle>
           <DialogDescription>
-            Envia o modelo de agendamento do WhatsApp para cada cliente marcado, um por vez. Quem já recebeu, já confirmou ou não tem celular fica de fora.
+            Envia o modelo do WhatsApp para cada cliente marcado, um por vez: visita técnica ou coleta/troca (confira em cada linha). Quem já recebeu, já confirmou ou não tem celular fica de fora.
           </DialogDescription>
         </DialogHeader>
 
@@ -138,6 +142,14 @@ function BulkDialog({ stops, onSent, onClose }: { stops: RouteStop[]; onSent: (s
                       <p className="text-muted-foreground">
                         {r.skip ? BULK_SKIP_LABEL[r.skip] : `${formatPhone(r.phone!)} · ${r.date}, ${r.period}`}
                       </p>
+                      {can && (
+                        <button type="button" disabled={running || done} title="Trocar o modelo da mensagem"
+                          onClick={() => setKinds(k => ({ ...k, [r.os]: kindOf(r) === "coleta" ? "visita" : "coleta" }))}
+                          className={cn("mt-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors hover:bg-muted disabled:pointer-events-none",
+                            kindOf(r) === "coleta" ? "border-amber-300 text-amber-800 dark:border-amber-900 dark:text-amber-300" : "text-muted-foreground")}>
+                          {VISIT_KIND_LABEL[kindOf(r)]} · trocar
+                        </button>
+                      )}
                       {out?.state === "error" && <p className="text-destructive">{out.note}</p>}
                     </div>
                     <span className="shrink-0 pt-0.5">

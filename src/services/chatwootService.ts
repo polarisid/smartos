@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { call } from "@/services/externalOrderService";
+import type { VisitKind } from "@/lib/routeConfirmation";
 
 /** Um envio da confirmação de visita e a resposta do cliente (preenchida pelo aviso do Chatwoot). */
 export type VisitConfirmation = {
@@ -19,7 +20,7 @@ export const chatwootService = {
   },
 
   /** Envia o modelo de agendamento. unidadeId só é necessário para o master. Pela API de campanhas vem o campaignId. */
-  async sendVisit(input: { serviceOrder: string; phone: string; date: string; period: string; customerName?: string; unidadeId?: string | null }): Promise<{ conversationId?: number; campaignId?: string; duplicated?: boolean; test: boolean }> {
+  async sendVisit(input: { serviceOrder: string; phone: string; date: string; period: string; kind?: VisitKind; customerName?: string; unidadeId?: string | null }): Promise<{ conversationId?: number; campaignId?: string; duplicated?: boolean; test: boolean }> {
     return call("/api/chatwoot/send", { method: "POST", body: JSON.stringify(input) });
   },
 

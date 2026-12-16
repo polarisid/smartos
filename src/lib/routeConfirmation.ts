@@ -68,8 +68,63 @@ export function buildConfirmationMessage(template: string, stop: RouteStop): { m
 /** Modelo aprovado no WhatsApp, usado direto pelo Chatwoot. */
 export const CHATWOOT_TEMPLATE_NAME = "_agendamento_visita_reparo_";
 
+/** Qual aviso o cliente recebe: agendamento de visita técnica ou de coleta/troca do produto. */
+export type VisitKind = "visita" | "coleta";
+
+export const VISIT_KIND_LABEL: Record<VisitKind, string> = { visita: "Visita técnica", coleta: "Coleta ou troca" };
+
+/** Modelo aprovado de coleta/troca. O nome muda de caixa para caixa só nos "_" das pontas: comparar com sameTemplateName. */
+export const COLLECTION_TEMPLATE_NAME = "_coleta_troca_simultanea_";
+
+export function sameTemplateName(a: unknown, b: unknown): boolean {
+    const key = (v: unknown) => String(v ?? "").replace(/^_+|_+$/g, "");
+    return !!key(a) && key(a) === key(b);
+}
+
+/** Aviso sugerido para a parada. Dá para trocar na hora de enviar. */
+export function visitKindOf(stop: Pick<RouteStop, "stopType">): VisitKind {
+    return stop.stopType === "coleta" ? "coleta" : "visita";
+}
+
+/** Variáveis {{1}}, {{2}}... na ordem do modelo: o de coleta/troca não tem a OS. */
+export function templateVariables(kind: VisitKind, [os, date, period]: string[]): string[] {
+    return kind === "coleta" ? [date, period] : [os, date, period];
+}
+
+/** O tipo do aviso vai junto do período no registro do envio (visit_confirmations.period), sem coluna nova. */
+export function packPeriod(kind: VisitKind, period: string): string {
+    return kind === "coleta" ? `coleta|${period}` : period;
+}
+
+export function unpackPeriod(stored: string | null): { kind: VisitKind; period: string | null } {
+    return stored?.startsWith("coleta|") ? { kind: "coleta", period: stored.slice(7) || null } : { kind: "visita", period: stored };
+}
+
+/** Texto comum de coleta/troca (WhatsApp aberto à mão): o do modelo aprovado, com a OS e o pedido de confirmação. */
+export const DEFAULT_COLLECTION_TEMPLATE = [
+    "Olá! Somos da Assistência Técnica Autorizada Samsung.",
+    "Sua coleta/troca referente à OS {{serviceOrder}} está agendada para o dia {{data}}, {{periodo}}.",
+    "Para garantir o atendimento, por favor separe:",
+    "• O produto (desinstalado e pronto para coleta)",
+    "• Nota fiscal",
+    "• Acessórios originais (controles, cabos, etc.)",
+    "⚠️ Um responsável maior de 18 anos deve estar presente.",
+    "Nosso técnico entrará em contato antes de chegar.",
+    "Para confirmar, responda SIM a esta mensagem.",
+].join("\n");
+
 /** Corpo do modelo preenchido: é o texto que fica registrado na conversa do Chatwoot (o WhatsApp usa o modelo aprovado). */
-export function chatwootTemplateContent([os, date, period]: string[]): string {
+export function chatwootTemplateContent([os, date, period]: string[], kind: VisitKind = "visita"): string {
+    if (kind === "coleta") return [
+        "Olá! Somos da Assistência Técnica Autorizada Samsung.",
+        `Sua coleta/troca está agendada para o dia ${date}, no período da ${period}.`,
+        "Para garantir o atendimento, por favor separe:",
+        "• O produto (desinstalado e pronto para coleta)",
+        "• Nota fiscal",
+        "• Acessórios originais (controles, cabos, etc.)",
+        "⚠ Um responsável maior de 18 anos deve estar presente.",
+        "Nosso técnico entrará em contato antes de chegar.",
+    ].join("\n");
     return [
         "Olá! Somos da Assistência Técnica Autorizada Samsung.",
         `Sua visita técnica referente à OS ${os} está confirmada para ${date}, no período da ${period}.`,
@@ -79,7 +134,13 @@ export function chatwootTemplateContent([os, date, period]: string[]): string {
     ].join("\n");
 }
 
-/** Valores das variáveis {{1}}, {{2}} e {{3}} do modelo, para o Chatwoot. Sem o dado na parada = "". */
+/** Variáveis do modelo escolhido, numeradas como no WhatsApp (para copiar e enviar à mão). */
+export function templateRows(stop: RouteStop, kind: VisitKind): { variable: number; label: string; value: string }[] {
+    const rows = chatwootTemplateValues(stop);
+    return kind === "coleta" ? rows.slice(1).map((r, i) => ({ ...r, variable: i + 1 })) : rows;
+}
+
+/** OS, data e período da parada, nessa ordem (as variáveis do modelo de visita). Sem o dado na parada = "". */
 export function chatwootTemplateValues(stop: RouteStop): { variable: number; label: string; value: string }[] {
     const value = (tag: string) => {
         const built = buildConfirmationMessage(tag, stop);

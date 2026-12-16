@@ -3,7 +3,7 @@
 
 import type { RouteStop } from "./data";
 import { isMobile, parsePhones } from "./externalOrders";
-import { chatwootTemplateValues, messageStatusOf } from "./routeConfirmation";
+import { chatwootTemplateValues, messageStatusOf, visitKindOf, type VisitKind } from "./routeConfirmation";
 
 export type BulkPhone = { telefone: string | null; telefones: string[] } | null | undefined;
 
@@ -14,6 +14,8 @@ export type BulkRow = {
     phone: string | null;
     date: string;
     period: string;
+    /** Aviso sugerido pela parada (visita técnica ou coleta/troca). */
+    kind: VisitKind;
     /** Por que fica de fora; null = pode enviar. */
     skip: null | "realocada" | "ja_enviada" | "confirmada" | "sem_celular" | "falta_data" | "repetida";
 };
@@ -46,6 +48,6 @@ export function bulkRows(stops: RouteStop[], phones: Record<string, BulkPhone>):
             : !phone ? "sem_celular"
             : null;
         seen.add(os);
-        return { os, name: stop.consumerName || "", phone, date: date || "", period: period || "", skip };
+        return { os, name: stop.consumerName || "", phone, date: date || "", period: period || "", kind: visitKindOf(stop), skip };
     }).filter(r => r.os);
 }

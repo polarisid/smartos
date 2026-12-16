@@ -64,3 +64,19 @@ test("status: dados antigos, ciclo e envio", () => {
     assert.equal(messageStatusOf(cleared), "none");
     assert.equal(cycleMessageStatus(cleared).messageStatus, "sent");
 });
+
+test("coleta/troca: modelo sugerido, variáveis e registro do envio", () => {
+    const lib = loadTs("src/lib/routeConfirmation.ts");
+    assert.equal(lib.visitKindOf({ stopType: "coleta" }), "coleta");
+    for (const t of ["padrao", "entrega", undefined]) assert.equal(lib.visitKindOf({ stopType: t }), "visita");
+    assert.deepEqual(lib.templateVariables("coleta", ["123", "20/12/2026", "tarde"]), ["20/12/2026", "tarde"]);
+    assert.deepEqual(lib.templateVariables("visita", ["123", "20/12/2026", "tarde"]), ["123", "20/12/2026", "tarde"]);
+    const stop = { serviceOrder: "123", firstVisitDate: "20/12/2026", turn: "T" };
+    assert.deepEqual(lib.templateRows(stop, "coleta").map(r => [r.variable, r.label]), [[1, "Data"], [2, "Período"]]);
+    assert.ok(lib.sameTemplateName("coleta_troca_simultanea_", "_coleta_troca_simultanea_"));
+    assert.ok(!lib.sameTemplateName("coleta_apos_ressarcimento", "_coleta_troca_simultanea_"));
+    assert.deepEqual(lib.unpackPeriod(lib.packPeriod("coleta", "manhã")), { kind: "coleta", period: "manhã" });
+    assert.deepEqual(lib.unpackPeriod(lib.packPeriod("visita", "manhã")), { kind: "visita", period: "manhã" });
+    assert.deepEqual(lib.unpackPeriod(null), { kind: "visita", period: null });
+    assert.match(lib.chatwootTemplateContent(["123", "20/12/2026", "tarde"], "coleta"), /coleta\/troca está agendada para o dia 20\/12\/2026, no período da tarde/);
+});

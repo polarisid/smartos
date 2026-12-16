@@ -2,7 +2,7 @@
 // SÓ para código de servidor (rotas /api): a chave nunca pode ir para o navegador nem para o log.
 // fetch e espera são injetáveis para testar sem rede.
 
-import { CHATWOOT_TEMPLATE_NAME } from "./routeConfirmation";
+import { CHATWOOT_TEMPLATE_NAME, COLLECTION_TEMPLATE_NAME, sameTemplateName, templateVariables, type VisitKind } from "./routeConfirmation";
 
 export const CAMPAIGNS_DEFAULT_URL = "https://campanhas.allybot.com.br/api/v1";
 
@@ -170,17 +170,20 @@ export type CampaignSent = { campaignId: string; status: string; duplicated: boo
 /** Envia o modelo de agendamento para um celular (DDD + número) como uma campanha de um contato só. */
 export async function sendVisitCampaign(
     config: CampaignServer,
-    input: { inboxId: number; unidadeId: string; phone: string; name: string; variables: [string, string, string] },
+    input: { inboxId: number; unidadeId: string; phone: string; name: string; kind?: VisitKind; variables: [string, string, string] },
     deps: CampaignDeps = {},
 ): Promise<CampaignSent> {
+    const kind = input.kind ?? "visita";
+    const collection = kind === "coleta";
     const template = (await inboxTemplates(config, input.inboxId, deps))
-        .find(t => t.name === config.templateName && (!t.language || t.language === config.language));
-    if (!template) throw new CampaignError(MESSAGES.TEMPLATE_NOT_FOUND, "TEMPLATE_NOT_FOUND", 422);
-    if (template.variablesCount !== 3) {
-        throw new CampaignError(`O modelo ${config.templateName} tem ${template.variablesCount} variáveis; o SmartOS envia 3 (OS, data e período).`, "TEMPLATE_MISMATCH", 422);
+        .find(t => (collection ? sameTemplateName(t.name, COLLECTION_TEMPLATE_NAME) : t.name === config.templateName) && (!t.language || t.language === config.language));
+    if (!template) throw new CampaignError(collection ? "O modelo de coleta/troca não está aprovado na caixa de WhatsApp desta unidade." : MESSAGES.TEMPLATE_NOT_FOUND, "TEMPLATE_NOT_FOUND", 422);
+    const expected = collection ? "2 (data e período)" : "3 (OS, data e período)";
+    if (template.variablesCount !== (collection ? 2 : 3)) {
+        throw new CampaignError(`O modelo ${template.name} tem ${template.variablesCount} variáveis; o SmartOS envia ${expected}.`, "TEMPLATE_MISMATCH", 422);
     }
     if (template.headerType && template.headerType !== "text") {
-        throw new CampaignError(`O modelo ${config.templateName} tem cabeçalho de ${template.headerType}; o SmartOS só envia modelo de texto.`, "TEMPLATE_MISMATCH", 422);
+        throw new CampaignError(`O modelo ${template.name} tem cabeçalho de ${template.headerType}; o SmartOS só envia modelo de texto.`, "TEMPLATE_MISMATCH", 422);
     }
 
     const phone = input.phone;
@@ -188,17 +191,13 @@ export async function sendVisitCampaign(
     // No teste cada envio é novo (dá para repetir); de verdade, o id é o da confirmação.
     const externalId = config.testPhone
         ? `teste|${oneLine(os)}|${Date.now()}`
-        : visitExternalId({ unidadeId: input.unidadeId, serviceOrder: os, phone, date, period });
+        : visitExternalId({ unidadeId: input.unidadeId, serviceOrder: os, phone, date, period: collection ? `coleta ${period}` : period });
     const body = {
         externalId,
-        name: `${config.testPhone ? "[TESTE] " : ""}Confirmação de visita OS ${os}`,
+        name: `${config.testPhone ? "[TESTE] " : ""}Confirmação de visita${collection ? " (coleta/troca)" : ""} OS ${os}`,
         inboxId: input.inboxId,
-        template: { name: config.templateName, language: config.language },
-        variables: [
-            { position: 1, value: os },
-            { position: 2, value: date },
-            { position: 3, value: period },
-        ],
+        template: { name: template.name, language: config.language },
+        variables: templateVariables(kind, [os, date, period]).map((value, i) => ({ position: i + 1, value })),
         contacts: config.testPhone
             ? config.testPhones.map(p => ({ phone: `55${p}`, nome: "Teste SmartOS" }))
             : [{ phone: `55${phone}`, nome: oneLine(input.name) || "Cliente" }],
