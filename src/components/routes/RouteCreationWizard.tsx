@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice";
 import { RouteRemindersNotice } from "@/components/routes/RouteRemindersNotice";
+import { ScheduledOrdersNotice } from "@/components/routes/ScheduledOrdersNotice";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
 import { useTechnicians, useDrivers } from "@/hooks/queries";
@@ -96,6 +97,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, initialS
   const [pasteText, setPasteText] = useState("");
   const [stops, setStops] = useState<RouteStop[]>([]);
   const [cloudPickerOpen, setCloudPickerOpen] = useState(false);
+  const [cloudPreselect, setCloudPreselect] = useState<string[] | undefined>(undefined);
   const { data: serviceOrders } = useRouteOrders(useMemo(() => orderNumbersOf([{ stops }]), [stops]));
 
   // Último atendimento (mais recente) e total de atendimentos por número de OS —
@@ -832,9 +834,9 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, initialS
                           OSs da Planilha Samsung ou do GSPN *
                           {stops.length > 0 && <span className="ml-2 text-xs font-normal text-emerald-600">✓ {stops.length} OSs detectadas</span>}
                         </Label>
-                        <Button type="button" variant="outline" size="sm" onClick={() => setCloudPickerOpen(true)}>Buscar OS do GSPN (nuvem)</Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => { setCloudPreselect(undefined); setCloudPickerOpen(true); }}>Buscar OS do GSPN (nuvem)</Button>
                       </div>
-                      <CloudOrdersPicker open={cloudPickerOpen} onOpenChange={setCloudPickerOpen} existingOs={stops.map(x => x.serviceOrder)} onAdd={handleAddCloudStops} />
+                      <CloudOrdersPicker open={cloudPickerOpen} onOpenChange={setCloudPickerOpen} existingOs={stops.map(x => x.serviceOrder)} onAdd={handleAddCloudStops} preselect={cloudPreselect} />
                       <Textarea
                         placeholder="Cole aqui o conteúdo da planilha Excel (Ctrl+A → Ctrl+C na planilha e cole aqui)..."
                         className="min-h-[180px] font-mono text-xs"
@@ -842,6 +844,7 @@ export function RouteCreationWizard({ open, onOpenChange, initialRoute, initialS
                         onChange={e => handlePasteChange(e.target.value)}
                       />
                       <DuplicateOrdersNotice stops={stops} excludeRouteId={initialRoute?.id} />
+                      <ScheduledOrdersNotice day={plannedDate || departureDate} stops={stops} onPull={os => { setCloudPreselect(os); setCloudPickerOpen(true); }} />
                       <RouteRemindersNotice stops={stops} />
                       {stops.length > 0 && (
                         <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20 p-2 max-h-[45vh] overflow-y-auto space-y-0.5">

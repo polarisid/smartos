@@ -40,6 +40,7 @@ import {
 import { cn } from "@/lib/utils";
 import { DuplicateOrdersNotice } from "@/components/routes/DuplicateOrdersNotice";
 import { RouteRemindersNotice } from "@/components/routes/RouteRemindersNotice";
+import { ScheduledOrdersNotice } from "@/components/routes/ScheduledOrdersNotice";
 import { buildOpenRouteIndex } from "@/lib/duplicateOrders";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar as CalendarComp } from "@/components/ui/calendar";
@@ -2345,6 +2346,7 @@ export default function PlanejamentoPage() {
                 onChange={e => handleEditTextChange(e.target.value)}
               />
               <DuplicateOrdersNotice stops={editParsedPreview} excludeRouteId={editingRoute?.id} />
+              <ScheduledOrdersNotice day={editDepartureDate || editPlannedDate} stops={editParsedPreview} />
               <RouteRemindersNotice stops={editParsedPreview} />
               {editParsedPreview.length > 0 && (
                 <div className="rounded-lg border border-blue-200 bg-blue-50/50 dark:border-blue-900 dark:bg-blue-955/20 p-2">

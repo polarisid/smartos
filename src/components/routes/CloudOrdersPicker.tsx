@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Loader2, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,32 +19,42 @@ const SHOW = 300;
  * Monta a rota a partir das OS abertas no GSPN (nuvem), sem colar planilha: filtra, marca e adiciona.
  * Por padrão mostra só as que ainda estão soltas (sem rota nem atendimento lançado no SmartOS).
  */
-export function CloudOrdersPicker({ open, onOpenChange, existingOs, onAdd }: {
+export function CloudOrdersPicker({ open, onOpenChange, existingOs, onAdd, preselect }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** OS que já estão nesta rota (não podem ser escolhidas de novo). */
   existingOs: string[];
   onAdd: (stops: RouteStop[]) => void;
+  /** OS que já abrem marcadas (ex.: as programadas na agenda para o dia da rota); mostra todas as situações. */
+  preselect?: string[];
 }) {
   // Só consulta quando o diálogo abre (a lista com as paradas prontas é pesada).
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
-        {open && <Picker existingOs={existingOs} onAdd={s => { onAdd(s); onOpenChange(false); }} onCancel={() => onOpenChange(false)} />}
+        {open && <Picker existingOs={existingOs} preselect={preselect} onAdd={s => { onAdd(s); onOpenChange(false); }} onCancel={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Picker({ existingOs, onAdd, onCancel }: { existingOs: string[]; onAdd: (stops: RouteStop[]) => void; onCancel: () => void }) {
+function Picker({ existingOs, preselect, onAdd, onCancel }: { existingOs: string[]; preselect?: string[]; onAdd: (stops: RouteStop[]) => void; onCancel: () => void }) {
   const { rows, stops, isLoading, isFetching, error, needUnidade } = useOpenOrders({ withStops: true });
   const existing = useMemo(() => new Set(existingOs.map(normalizeOs)), [existingOs]);
 
-  const [situation, setSituation] = useState<Situation | typeof ALL>("sem_rota");
+  const [situation, setSituation] = useState<Situation | typeof ALL>(preselect && preselect.length > 0 ? ALL : "sem_rota");
   const [city, setCity] = useState(ALL);
   const [status, setStatus] = useState(ALL);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Marca as OS pedidas assim que a lista chega (só as que podem entrar: fora desta rota e com parada pronta).
+  const [preselected, setPreselected] = useState(false);
+  useEffect(() => {
+    if (preselected || !preselect?.length || !stops) return;
+    const want = new Set(preselect.map(normalizeOs));
+    setSelected(new Set(rows.filter(r => want.has(normalizeOs(r.os)) && !existing.has(normalizeOs(r.os)) && stops[r.os]).map(r => r.os)));
+    setPreselected(true);
+  }, [preselected, preselect, rows, stops, existing]);
   const [limit, setLimit] = useState(SHOW);
 
   const cities = useMemo(() => Array.from(new Set(rows.map(r => r.city).filter((c): c is string => !!c))).sort((a, b) => a.localeCompare(b)), [rows]);

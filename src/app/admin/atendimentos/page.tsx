@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Loader2, ListChecks, PlusCircle, Search, Star, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, Download, Loader2, ListChecks, PlusCircle, Search, Star, Table2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,8 @@ import type { Route, RouteStop, ServiceOrder } from "@/lib/data";
 import { useRouteOrders } from "@/hooks/useRouteOrders";
 import { orderNumbersOf } from "@/lib/orderScope";
 import { useSearchHandoff } from "@/lib/searchHandoff";
+import { AgendaView, PROGRAMMED, type AgendaItem } from "@/components/atendimentos/AgendaView";
+import { SCHEDULES_KEY, osScheduleService } from "@/services/supabase/osScheduleService";
 
 // ─── Atendimentos: todas as OS que estão em rotas, numa tabela só ───────────────────────────────
 // Cada OS aparece uma vez, com a rota mais relevante (ativa > rascunho > rota de entrega > finalizada), a situação real
@@ -34,6 +36,7 @@ const TAT_WARN = 7;
 const TAT_ALERT = 10;
 const PAGE = 100;
 const PREFS_KEY = "smartos_atendimentos_prefs";
+const VIEW_KEY = "smartos_atendimentos_view";
 
 const STATUS_ORDER = ["A programar", "Com dia", "Rascunho", "Em rota", "Atrasada", "Sem lançamento", "Pendência", "Finalizada"];
 type RouteKind = "Rota ativa" | "Rascunho" | "Rota de entrega" | "Rota finalizada";
@@ -146,6 +149,10 @@ export default function AtendimentosPage() {
     const [tatMin, setTatMin] = useState<string>(initial.tatMin || "");
     const [sorts, setSorts] = useState<SortLevel[]>(initial.sorts && initial.sorts.length > 0 ? initial.sorts : [{ key: "tatNow", dir: "desc" }]);
     const [shown, setShown] = useState(PAGE);
+    const [view, setViewState] = useState<"tabela" | "agenda">(() => {
+        try { return typeof window !== "undefined" && localStorage.getItem(VIEW_KEY) === "agenda" ? "agenda" : "tabela"; } catch { return "tabela"; }
+    });
+    const setView = (v: "tabela" | "agenda") => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* ok */ } };
 
     // OS das paradas destas rotas, de qualquer data.
     const { data: serviceOrders, isLoading: loadingOs, isUpdating: updatingOs } =
@@ -362,6 +369,36 @@ export default function AtendimentosPage() {
         };
     }, [visible]);
 
+    const agendaItems = useMemo<AgendaItem[]>(() => visible.map(i => ({
+        so: i.so,
+        name: i.stop.consumerName || "",
+        city: i.stop.city || "",
+        neighborhood: i.stop.neighborhood || "",
+        turn: i.stop.turn || "",
+        technician: i.technician,
+        routeKey: i.route.id,
+        routeName: i.route.name + " · " + routeCode(i.route),
+        status: i.status,
+        plannedDay: i.plannedDay,
+        tatNow: i.tatNow,
+        tatProjected: i.tatProjected,
+    })), [visible]);
+
+    // OS programadas na agenda (desde 60 dias atrás). Só a busca e a cidade se aplicam a elas: não têm rota nem situação.
+    const schedulesQuery = useQuery({
+        queryKey: [SCHEDULES_KEY, activeUnidadeId, appUser?.uid],
+        queryFn: () => osScheduleService.getFrom(format(new Date(Date.now() - 60 * DAY_MS), "yyyy-MM-dd"), activeUnidadeId),
+        enabled: !!appUser?.uid && view === "agenda",
+        staleTime: 60 * 1000,
+        retry: false,
+    });
+    const visibleSchedules = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return (schedulesQuery.data ?? []).filter(s =>
+            (!fCity.size || fCity.has(s.city || "")) &&
+            (!q || [s.osNumber, s.clientName, s.city, s.neighborhood, s.note].some(v => (v || "").toLowerCase().includes(q))));
+    }, [schedulesQuery.data, search, fCity]);
+
     const renderCell = (i: Item, key: SortKey) => {
         switch (key) {
             case "uf": return stateToUF(i.stop.state);
@@ -409,7 +446,17 @@ export default function AtendimentosPage() {
                         As OS das rotas em andamento (ativas, rascunhos e rotas de entrega), uma linha por OS, com a situação real, o TAT atual e o TAT projetado até o dia previsto.
                     </p>
                 </div>
-                <Button variant="outline" onClick={handleExport}><Download className="mr-2 h-4 w-4" /> Exportar planilha</Button>
+                <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-md border p-0.5">
+                        {([["tabela", "Tabela", Table2], ["agenda", "Agenda", CalendarDays]] as const).map(([v, label, Icon]) => (
+                            <button key={v} type="button" onClick={() => setView(v)}
+                                className={cn("inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-sm font-medium", view === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+                                <Icon className="h-4 w-4" /> {label}
+                            </button>
+                        ))}
+                    </div>
+                    <Button variant="outline" onClick={handleExport}><Download className="mr-2 h-4 w-4" /> Exportar planilha</Button>
+                </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2 md:grid-cols-5 lg:grid-cols-9">
@@ -500,6 +547,16 @@ export default function AtendimentosPage() {
                 </div>
             </div>
 
+            {view === "agenda" ? (
+                <AgendaView
+                    items={agendaItems}
+                    schedules={visibleSchedules}
+                    schedulesError={schedulesQuery.isError}
+                    renderStatus={a => a.status === PROGRAMMED
+                        ? <Badge variant="outline" className="whitespace-nowrap border-dashed border-violet-400 bg-violet-50 px-1.5 py-0 text-[10px] text-violet-800 dark:bg-violet-950/40 dark:text-violet-200">Programada</Badge>
+                        : statusBadge(a.status)}
+                />
+            ) : (<>
             <div className="max-h-[70vh] overflow-auto rounded-lg border">
                 <table className="w-full border-collapse text-xs">
                     <thead className="sticky top-0 z-20 bg-slate-900 text-white">
@@ -537,6 +594,7 @@ export default function AtendimentosPage() {
                     <Button variant="outline" onClick={() => setShown(n => n + PAGE)}>Mostrar mais {Math.min(PAGE, visible.length - shown)} ({visible.length - shown} restantes)</Button>
                 </div>
             )}
+            </>)}
         </div>
     );
 }
