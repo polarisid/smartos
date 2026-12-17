@@ -67,13 +67,19 @@ export function TrackFiltersButton({ rows, value, onChange }: { rows: TrackedRow
             {AGE_BUCKETS.map(b => <SelectItem key={b.key} value={b.key}>{b.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={value.contact ?? ALL} onValueChange={v => set({ contact: pick(v) as TrackFilters["contact"] })}>
+        <Select value={value.contact ?? ALL} onValueChange={v => set({ contact: pick(v) as TrackFilters["contact"], actionOnly: undefined })}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value={ALL}>Tratativa: qualquer</SelectItem>
             {CONTACT_FILTERS.map(c => <SelectItem key={c.key} value={c.key}>{c.label}</SelectItem>)}
           </SelectContent>
         </Select>
+        {value.actionOnly && (value.contact === "nunca" || value.contact === "parada") && (
+          <p className="px-1 text-[11px] text-muted-foreground">
+            Aberto pelo painel: só as filas que pedem ação (sem as OS em rota).{" "}
+            <button type="button" className="text-primary hover:underline" onClick={() => set({ actionOnly: undefined })}>Incluir as em rota</button>
+          </p>
+        )}
         <label className="flex items-center gap-2 px-1 text-sm"><Checkbox checked={!!value.noPhone} onCheckedChange={v => set({ noPhone: v === true || undefined })} /> Sem telefone</label>
         <label className="flex items-center gap-2 px-1 text-sm"><Checkbox checked={!!value.noMobile} onCheckedChange={v => set({ noMobile: v === true || undefined })} /> Sem celular (sem WhatsApp)</label>
         {count > 0 && <Button variant="ghost" size="sm" className="w-full" onClick={() => onChange({})}><FilterX /> Limpar estes filtros</Button>}

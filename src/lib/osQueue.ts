@@ -30,6 +30,8 @@ export type QueueRow = OpenOrder & {
     route: QueueRoute | null;
     /** Rota de entrega em que a OS consta (controle), se houver. */
     deliveryRouteName?: string;
+    /** A rota de entrega acima ainda está ativa (não finalizada). */
+    deliveryRouteActive?: boolean;
     /** Atendimentos lançados nesta abertura da OS, do mais recente para o mais antigo. */
     visits: ServiceOrder[];
 };
@@ -64,12 +66,14 @@ export function buildQueue(open: OpenOrder[], orders: ServiceOrder[], routes: Ro
         }
     }
 
-    const deliveryByOs = new Map<string, string>();
-    for (const route of deliveryRoutes) {
+    // Rotas de entrega ativas primeiro: se a OS está numa ativa e numa já finalizada, vale a ativa.
+    const deliveryByOs = new Map<string, { name: string; active: boolean }>();
+    const deliveryOrdered = [...deliveryRoutes.filter(r => r.isActive !== false), ...deliveryRoutes.filter(r => r.isActive === false)];
+    for (const route of deliveryOrdered) {
         if (route.isCanceled) continue;
         for (const stop of route.stops || []) {
             const key = normalizeOs(stop.serviceOrder);
-            if (key && !deliveryByOs.has(key)) deliveryByOs.set(key, route.name);
+            if (key && !stop.isReallocated && !deliveryByOs.has(key)) deliveryByOs.set(key, { name: route.name, active: route.isActive !== false });
         }
     }
 
@@ -101,7 +105,8 @@ export function buildQueue(open: OpenOrder[], orders: ServiceOrder[], routes: Ro
             route: current
                 ? { id: current.route.id, name: current.route.name, isDraft: !!current.route.isDraft, stopIso: current.stopIso, technicianName: current.route.technicianName }
                 : null,
-            deliveryRouteName: deliveryByOs.get(key),
+            deliveryRouteName: deliveryByOs.get(key)?.name,
+            deliveryRouteActive: deliveryByOs.get(key)?.active,
             visits,
         };
     });
@@ -170,11 +175,11 @@ export function queueSheet(rows: QueueRow[]): SheetDef {
     const tone = { rota: "red", retorno: "amber", data: "amber", baixar: "green", em_rota: "blue" } as const;
     return {
         name: "Conferência de OS",
-        headers: ["OS", "Tipo de serviço", "Garantia (Warranty)", "Fila", "Situação", "Rota", "Data na rota", "Agendamento (GSPN)", "Atraso (dias)", "Dias pendente", "Status no GSPN", "Sub-status", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Peças"],
-        widths: [14, 10, 12, 18, 46, 24, 14, 18, 12, 12, 22, 26, 28, 18, 16, 18, 20, 30],
+        headers: ["OS", "Tipo de serviço", "Garantia (Warranty)", "Fila", "Situação", "Rota", "Data na rota", "Rota de entrega (ativa)", "Agendamento (GSPN)", "Atraso (dias)", "Dias pendente", "Status no GSPN", "Sub-status", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Peças"],
+        widths: [14, 10, 12, 18, 46, 24, 14, 28, 18, 12, 12, 22, 26, 28, 18, 16, 18, 20, 30],
         rows: rows.map(r => ({
             values: [
-                r.os, r.serviceType ?? "", r.warranty ?? "", queueLabel(r.queue), queueSummary(r), r.route?.name ?? "", isoToBr(r.route?.stopIso), isoToBr(r.visitIso), r.lateDays ? r.lateDays : "", r.agingDays ?? "",
+                r.os, r.serviceType ?? "", r.warranty ?? "", queueLabel(r.queue), queueSummary(r), r.route?.name ?? "", isoToBr(r.route?.stopIso), r.deliveryRouteActive ? r.deliveryRouteName ?? "" : "", isoToBr(r.visitIso), r.lateDays ? r.lateDays : "", r.agingDays ?? "",
                 r.status ?? "", r.reason ?? "", r.customer ?? "", parsePhones(r.phone).map(formatPhone).join(" / ") || (r.phone ?? ""), r.city ?? "", r.neighborhood ?? "", r.model ?? "", partsText(r.parts),
             ],
             tone: tone[r.queue],

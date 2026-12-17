@@ -63,9 +63,12 @@ test("filtros extras", () => {
     assert.deepStrictEqual(pick({ route: "__none" }), ["1", "4", "3"]);
     assert.deepStrictEqual(pick({ late: "8_mais" }), ["1"]);
     assert.deepStrictEqual(pick({ age: "31_mais" }), ["1"]);
-    assert.deepStrictEqual(pick({ contact: "nunca" }), ["1"]);
+    // Filtro manual: em rota (3) também entra; vindo do painel (actionOnly), só as filas que pedem ação.
+    assert.deepStrictEqual(pick({ contact: "nunca" }), ["1", "3"]);
+    assert.deepStrictEqual(pick({ contact: "nunca", actionOnly: true }), ["1"]);
     // Parada = já tratada e esfriou; a nunca tratada (1) fica no filtro "nunca".
     assert.deepStrictEqual(pick({ contact: "parada" }), ["4"]);
+    assert.deepStrictEqual(pick({ contact: "parada", actionOnly: true }), ["4"]);
     assert.deepStrictEqual(pick({ contact: "retornar" }), ["2"]);
     assert.deepStrictEqual(pick({ noPhone: true }), ["3"]);
     assert.deepStrictEqual(pick({ noMobile: true }), ["2", "3"]);

@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { loadTs } = require("./loadTs");
 
-const { buildQueue, sortQueue, groupByCity, queueSummary } = loadTs("src/lib/osQueue.ts");
+const { buildQueue, sortQueue, groupByCity, queueSummary, queueSheet } = loadTs("src/lib/osQueue.ts");
 
 const now = new Date(2026, 11, 12, 10);
 const at = d => new Date(2026, 11, d, 12);
@@ -76,4 +76,24 @@ test("reparo concluído no GSPN sem atendimento aqui vai para baixar, não para 
     assert.strictEqual(queueOf(rows, "2"), "rota");
     // Com pendência lançada no SmartOS, segue a regra de sempre.
     assert.strictEqual(queueOf(rows, "3"), "retorno");
+});
+
+test("planilha: coluna da rota de entrega só quando ela está ativa (a ativa vence a finalizada)", () => {
+    const rows = buildQueue(
+        [open("1"), open("2")],
+        [],
+        [],
+        [
+            route("Entrega W49", 9, [{ serviceOrder: "1" }, { serviceOrder: "2" }], { kind: "delivery", isActive: false }),
+            route("W51 - ENTREGA RECIFE", 2, [{ serviceOrder: "1" }], { kind: "delivery", isActive: true }),
+        ], now,
+    );
+    const sheet = queueSheet(rows);
+    const col = sheet.headers.indexOf("Rota de entrega (ativa)");
+    assert.ok(col > 0);
+    const valueOf = os => sheet.rows[rows.findIndex(r => r.os === os)].values[col];
+    assert.strictEqual(valueOf("1"), "W51 - ENTREGA RECIFE");
+    assert.strictEqual(valueOf("2"), "");
+    assert.strictEqual(rows.find(r => r.os === "2").deliveryRouteName, "Entrega W49");
+    assert.strictEqual(sheet.headers.length, sheet.widths.length);
 });

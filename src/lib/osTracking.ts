@@ -132,6 +132,8 @@ export type TrackFilters = {
     late?: LateBand;
     age?: AgeBucket;
     contact?: ContactFilter;
+    /** Vindo do painel: "nunca"/"parada" contam só as filas que pedem ação, como o número do painel. No filtro manual, todas as filas. */
+    actionOnly?: boolean;
     noPhone?: boolean;
     noMobile?: boolean;
     /** Tipos de serviço do GSPN (IH, SH, RH...); vazio = todos. NO_VALUE = sem tipo. */
@@ -157,9 +159,9 @@ export function matchesTrackFilters(f: TrackFilters, r: TrackedRow): boolean {
     if (f.route && blank(r.route?.name) !== f.route) return false;
     if (f.late && lateBand(r.lateDays) !== f.late) return false;
     if (f.age && r.age !== f.age) return false;
-    // Como no painel: só conta quem pede ação (em rota já está programada).
-    if (f.contact === "nunca" && (r.contact.last || !needsAction(r.queue))) return false;
-    if (f.contact === "parada" && !(r.contact.stale && r.contact.last)) return false;
+    if ((f.contact === "nunca" || f.contact === "parada") && f.actionOnly && !needsAction(r.queue)) return false;
+    if (f.contact === "nunca" && r.contact.last) return false;
+    if (f.contact === "parada" && !(r.contact.last && r.contact.last.kind !== "finalizada" && (r.contact.daysSince ?? 0) >= STALE_DAYS)) return false;
     if (f.contact === "retornar" && !r.contact.due) return false;
     const phones = parsePhones(r.phone);
     if (f.noPhone && phones.length > 0) return false;

@@ -23,8 +23,8 @@ export function TrackingPanel({ summary, treatments, isLoading, onDrill }: {
     { label: "Abertas no GSPN", value: s.total, hint: `${s.needAction} pedem ação`, icon: ListChecks, drill: { queue: "todas" } },
     { label: "Atrasadas", value: s.late, hint: `${pct(s.late)}% das abertas`, icon: Siren, alert: s.late > 0, drill: { queue: "todas", onlyLate: true } },
     { label: "Mais de 30 dias", value: s.over30, hint: `idade média ${s.avgAging ?? "—"} dia(s)`, icon: Hourglass, alert: s.over30 > 0, drill: { queue: "todas", filters: { age: "31_mais" } } },
-    { label: "Nunca tratadas", value: s.neverTreated, hint: "pedem ação e ninguém registrou contato", icon: PhoneOff, alert: s.neverTreated > 0, drill: { queue: "todas", filters: { contact: "nunca" } } },
-    { label: `Paradas ${STALE_DAYS}+ dias`, value: s.stale, hint: "já tratadas, mas sem contato recente", icon: Clock, alert: s.stale > 0, drill: { queue: "todas", filters: { contact: "parada" } } },
+    { label: "Nunca tratadas", value: s.neverTreated, hint: "pedem ação e ninguém registrou contato", icon: PhoneOff, alert: s.neverTreated > 0, drill: { queue: "todas", filters: { contact: "nunca", actionOnly: true } } },
+    { label: `Paradas ${STALE_DAYS}+ dias`, value: s.stale, hint: "já tratadas, mas sem contato recente", icon: Clock, alert: s.stale > 0, drill: { queue: "todas", filters: { contact: "parada", actionOnly: true } } },
     { label: "Retornar contato", value: s.due, hint: "data de retorno hoje ou vencida", icon: AlarmClock, alert: s.due > 0, drill: { queue: "todas", filters: { contact: "retornar" } } },
     { label: "Tratativas hoje", value: s.treatedToday, hint: `${s.byUser.reduce((n, u) => n + u.week, 0)} nos últimos 7 dias`, icon: UserCheck, drill: { queue: "todas" } },
   ];
