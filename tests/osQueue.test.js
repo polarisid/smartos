@@ -97,3 +97,20 @@ test("planilha: coluna da rota de entrega só quando ela está ativa (a ativa ve
     assert.strictEqual(rows.find(r => r.os === "2").deliveryRouteName, "Entrega W49");
     assert.strictEqual(sheet.headers.length, sheet.widths.length);
 });
+
+test("dia da rota já passado sem atendimento conta como atraso, mesmo com o GSPN em dia", () => {
+    const rows = buildQueue(
+        [open("1", { appointmentDate: "12/12/2026" }), open("2", { appointmentDate: "15/12/2026" }), open("3", { appointmentDate: "13/12/2026" })],
+        [],
+        [
+            route("R", 5, [{ serviceOrder: "1", firstVisitDate: "11/12/2026" }, { serviceOrder: "2", firstVisitDate: "09/12/2026" }, { serviceOrder: "3", firstVisitDate: "13/12/2026" }]),
+        ], [], now,
+    );
+    const late = os => rows.find(r => r.os === os).lateDays;
+    assert.strictEqual(queueOf(rows, "1"), "data");
+    assert.strictEqual(late("1"), 1);   // rota 11/12, GSPN 12/12 (hoje): 1 dia
+    assert.strictEqual(queueOf(rows, "2"), "data");
+    assert.strictEqual(late("2"), 3);   // rota 09/12 já passou; GSPN no futuro
+    assert.strictEqual(queueOf(rows, "3"), "em_rota");
+    assert.strictEqual(late("3"), 0);   // visita amanhã: em dia
+});

@@ -38,6 +38,11 @@ export type QueueRow = OpenOrder & {
 
 const time = (v: Date | string | undefined | null) => (v ? new Date(v).getTime() : 0);
 
+/** Atraso: o maior entre a data do GSPN e o dia da OS na rota (a rota só vale se for posterior ao último atendimento,
+ *  então dia da rota já passado = visita que não aconteceu). Null só quando não há nenhuma das duas datas. */
+const lateOf = (gspn: number | null, route: number | null): number | null =>
+    gspn === null && route === null ? null : Math.max(gspn ?? 0, route ?? 0);
+
 /**
  * `routes`: ativas e rascunhos. `orders`: atendimentos das OS abertas. Vale só o que foi lançado a partir do dia da
  * solicitação no GSPN (uma OS reaberta não herda o "finalizada" do ciclo anterior). Uma rota criada DEPOIS do último
@@ -101,7 +106,7 @@ export function buildQueue(open: OpenOrder[], orders: ServiceOrder[], routes: Ro
             ...o,
             queue,
             visitIso,
-            lateDays: lateDaysOf(visitIso, today),
+            lateDays: lateOf(lateDaysOf(visitIso, today), lateDaysOf(current?.stopIso, today)),
             route: current
                 ? { id: current.route.id, name: current.route.name, isDraft: !!current.route.isDraft, stopIso: current.stopIso, technicianName: current.route.technicianName }
                 : null,
@@ -159,6 +164,8 @@ export function matchesQueueSearch(row: OpenOrder & { route?: { name: string } |
     return digits.length >= 4 && (row.phone || "").replace(/\D/g, "").includes(digits);
 }
 
+const routeDayPassed = (row: QueueRow): boolean => !!row.route?.stopIso && row.route.stopIso < localTodayIso(new Date());
+
 /** O que aconteceu / o que falta, em uma linha. `dayOf` formata a data do atendimento. */
 export function queueSummary(row: QueueRow): string {
     const last = row.visits[0];
@@ -166,15 +173,15 @@ export function queueSummary(row: QueueRow): string {
     const scheduled = row.visitIso ? `agendada no GSPN para ${isoToBr(row.visitIso)}` : "sem agendamento no GSPN";
     if (row.queue === "baixar") return last ? `Finalizada em ${day(last.date)}` : "Reparo concluído no GSPN · falta baixar";
     if (row.queue === "retorno") return `Pendência em ${day(last.date)}${last.pendingReason ? `: ${last.pendingReason}` : ""}`;
-    if (row.queue === "data") return `Na rota: ${isoToBr(row.route!.stopIso)} · no GSPN: ${isoToBr(row.visitIso)}`;
-    if (row.queue === "em_rota") return `${row.route!.stopIso ? `Visita em ${isoToBr(row.route!.stopIso)}` : "Sem dia na rota"}${row.visitIso ? "" : " · sem agendamento no GSPN"}`;
+    if (row.queue === "data") return `Na rota: ${isoToBr(row.route!.stopIso)} · no GSPN: ${isoToBr(row.visitIso)}${routeDayPassed(row) ? " · o dia da rota já passou" : ""}`;
+    if (row.queue === "em_rota") return `${row.route!.stopIso ? `Visita em ${isoToBr(row.route!.stopIso)}${routeDayPassed(row) ? " (já passou, sem atendimento lançado)" : ""}` : "Sem dia na rota"}${row.visitIso ? "" : " · sem agendamento no GSPN"}`;
     return `Sem rota · ${scheduled}`;
 }
 
 export function queueSheet(rows: QueueRow[]): SheetDef {
     const tone = { rota: "red", retorno: "amber", data: "amber", baixar: "green", em_rota: "blue" } as const;
     return {
-        name: "Conferência de OS",
+        name: "Tracking de OS",
         headers: ["OS", "Tipo de serviço", "Garantia (Warranty)", "Fila", "Situação", "Rota", "Data na rota", "Rota de entrega (ativa)", "Agendamento (GSPN)", "Atraso (dias)", "Dias pendente", "Status no GSPN", "Sub-status", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Peças"],
         widths: [14, 10, 12, 18, 46, 24, 14, 28, 18, 12, 12, 22, 26, 28, 18, 16, 18, 20, 30],
         rows: rows.map(r => ({
