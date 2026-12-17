@@ -16,10 +16,14 @@ export function TrackFiltersButton({ rows, value, onChange }: { rows: TrackedRow
   const engineers = useMemo(() => facetCounts(rows.map(r => r.engineer)), [rows]);
   const routes = useMemo(() => facetCounts(rows.map(r => r.route?.name)), [rows]);
   const types = useMemo(() => facetCounts(rows.map(r => r.serviceType?.trim().toUpperCase())), [rows]);
-  const toggleType = (t: string) => {
-    const cur = value.serviceTypes ?? [];
-    const next = cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t];
-    set({ serviceTypes: next.length ? next : undefined });
+  const warranties = useMemo(() => facetCounts(rows.map(r => r.warranty?.trim().toUpperCase())), [rows]);
+  const statuses = useMemo(() => facetCounts(rows.map(r => r.status)), [rows]);
+  const reasons = useMemo(() => facetCounts(rows.map(r => r.reason)), [rows]);
+  type ListKey = "serviceTypes" | "warranties" | "statuses" | "reasons";
+  const toggle = (key: ListKey, v: string) => {
+    const cur = value[key] ?? [];
+    const next = cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v];
+    set({ [key]: next.length ? next : undefined });
   };
   const count = trackFilterCount(value);
   const set = (patch: Partial<TrackFilters>) => onChange({ ...value, ...patch });
@@ -30,22 +34,11 @@ export function TrackFiltersButton({ rows, value, onChange }: { rows: TrackedRow
       <PopoverTrigger asChild>
         <Button variant={count > 0 ? "default" : "outline"}><ListFilter /> Mais filtros{count > 0 ? ` (${count})` : ""}</Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 space-y-2">
-        {types.length > 0 && (
-          <div className="space-y-1.5 pb-1">
-            <p className="px-1 text-xs font-medium text-muted-foreground">Tipo de serviço</p>
-            <div className="flex flex-wrap gap-1.5">
-              {types.map(t => {
-                const on = value.serviceTypes?.includes(t.value) ?? false;
-                return (
-                  <Button key={t.value} type="button" size="sm" variant={on ? "default" : "outline"} className="h-7 px-2.5 text-xs" aria-pressed={on} onClick={() => toggleType(t.value)}>
-                    {t.value === NO_VALUE ? "Sem tipo" : t.value} <span className="opacity-70">{t.count}</span>
-                  </Button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+      <PopoverContent align="end" className="max-h-[min(80vh,640px)] w-96 space-y-2 overflow-y-auto">
+        <Chips label="Tipo de serviço" empty="Sem tipo" facets={types} selected={value.serviceTypes} onToggle={v => toggle("serviceTypes", v)} />
+        <Chips label="Garantia (Warranty)" empty="Sem garantia" facets={warranties} selected={value.warranties} onToggle={v => toggle("warranties", v)} />
+        <CheckList label="Status no GSPN" empty="(sem status)" facets={statuses} selected={value.statuses} onToggle={v => toggle("statuses", v)} onClear={() => set({ statuses: undefined })} />
+        <CheckList label="Sub-status (reason)" empty="(sem sub-status)" facets={reasons} selected={value.reasons} onToggle={v => toggle("reasons", v)} onClear={() => set({ reasons: undefined })} />
         <Select value={value.engineer ?? ALL} onValueChange={v => set({ engineer: pick(v) })}>
           <SelectTrigger><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -86,5 +79,52 @@ export function TrackFiltersButton({ rows, value, onChange }: { rows: TrackedRow
         {count > 0 && <Button variant="ghost" size="sm" className="w-full" onClick={() => onChange({})}><FilterX /> Limpar estes filtros</Button>}
       </PopoverContent>
     </Popover>
+  );
+}
+
+type Facet = { value: string; count: number };
+
+/** Poucos valores (tipo, garantia): botões que ligam e desligam. */
+function Chips({ label, empty, facets, selected, onToggle }: { label: string; empty: string; facets: Facet[]; selected?: string[]; onToggle: (v: string) => void }) {
+  if (facets.length === 0) return null;
+  return (
+    <div className="space-y-1.5 pb-1">
+      <p className="px-1 text-xs font-medium text-muted-foreground">{label}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {facets.map(t => {
+          const on = selected?.includes(t.value) ?? false;
+          return (
+            <Button key={t.value} type="button" size="sm" variant={on ? "default" : "outline"} className="h-7 px-2.5 text-xs" aria-pressed={on} onClick={() => onToggle(t.value)}>
+              {t.value === NO_VALUE ? empty : t.value} <span className="opacity-70">{t.count}</span>
+            </Button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Muitos valores (status, sub-status): lista com caixas de marcar, podendo escolher vários. */
+function CheckList({ label, empty, facets, selected, onToggle, onClear }: {
+  label: string; empty: string; facets: Facet[]; selected?: string[]; onToggle: (v: string) => void; onClear: () => void;
+}) {
+  if (facets.length === 0) return null;
+  const n = selected?.length ?? 0;
+  return (
+    <div className="space-y-1 pb-1">
+      <div className="flex items-center justify-between px-1">
+        <p className="text-xs font-medium text-muted-foreground">{label}{n > 0 ? ` · ${n} marcado${n > 1 ? "s" : ""}` : ""}</p>
+        {n > 0 && <button type="button" className="text-[11px] text-primary hover:underline" onClick={onClear}>limpar</button>}
+      </div>
+      <div className="max-h-40 overflow-y-auto rounded-md border p-1">
+        {facets.map(f => (
+          <label key={f.value} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted/50">
+            <Checkbox checked={selected?.includes(f.value) ?? false} onCheckedChange={() => onToggle(f.value)} />
+            <span className="min-w-0 flex-1 truncate" title={f.value === NO_VALUE ? empty : f.value}>{f.value === NO_VALUE ? empty : f.value}</span>
+            <span className="tabular-nums text-muted-foreground">{f.count}</span>
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }

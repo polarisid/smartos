@@ -170,11 +170,11 @@ export function queueSheet(rows: QueueRow[]): SheetDef {
     const tone = { rota: "red", retorno: "amber", data: "amber", baixar: "green", em_rota: "blue" } as const;
     return {
         name: "Conferência de OS",
-        headers: ["OS", "Fila", "Situação", "Rota", "Data na rota", "Agendamento (GSPN)", "Atraso (dias)", "Dias pendente", "Status no GSPN", "Sub-status", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Peças"],
-        widths: [14, 18, 46, 24, 14, 18, 12, 12, 22, 26, 28, 18, 16, 18, 20, 30],
+        headers: ["OS", "Tipo de serviço", "Garantia (Warranty)", "Fila", "Situação", "Rota", "Data na rota", "Agendamento (GSPN)", "Atraso (dias)", "Dias pendente", "Status no GSPN", "Sub-status", "Cliente", "Telefone", "Cidade", "Bairro", "Modelo", "Peças"],
+        widths: [14, 10, 12, 18, 46, 24, 14, 18, 12, 12, 22, 26, 28, 18, 16, 18, 20, 30],
         rows: rows.map(r => ({
             values: [
-                r.os, queueLabel(r.queue), queueSummary(r), r.route?.name ?? "", isoToBr(r.route?.stopIso), isoToBr(r.visitIso), r.lateDays ? r.lateDays : "", r.agingDays ?? "",
+                r.os, r.serviceType ?? "", r.warranty ?? "", queueLabel(r.queue), queueSummary(r), r.route?.name ?? "", isoToBr(r.route?.stopIso), isoToBr(r.visitIso), r.lateDays ? r.lateDays : "", r.agingDays ?? "",
                 r.status ?? "", r.reason ?? "", r.customer ?? "", parsePhones(r.phone).map(formatPhone).join(" / ") || (r.phone ?? ""), r.city ?? "", r.neighborhood ?? "", r.model ?? "", partsText(r.parts),
             ],
             tone: tone[r.queue],

@@ -82,7 +82,7 @@ export function phoneFields(p?: ExternalPhone): { telefone: string | null; telef
 }
 
 const PART_COLUMNS = Array.from({ length: 10 }, (_, i) => { const n = String(i + 1).padStart(2, "0"); return `parts_no${n}, quantity${n}, parts_description_${n}`; }).join(", ");
-const OPEN_COLUMNS = `id, service_order_no, status, reason, nome_cliente, cidade, bairro, model, pending_aging_days, engineer_name, service_type, request_date, asc_last_appointment_date, col_1st_visit_date, telefone, ${PART_COLUMNS}`;
+const OPEN_COLUMNS = `id, service_order_no, status, reason, nome_cliente, cidade, bairro, model, pending_aging_days, engineer_name, service_type, in_out_warranty_flag, request_date, asc_last_appointment_date, col_1st_visit_date, telefone, ${PART_COLUMNS}`;
 
 /** Todas as OS abertas (sem removido_em) da tabela, para a tela de conferência. Pagina até acabar (limite de segurança de 10 mil). */
 export async function fetchOpenOrders(table: string): Promise<OpenOrder[]> {
@@ -113,6 +113,7 @@ export async function fetchOpenOrders(table: string): Promise<OpenOrder[]> {
             agingDays: Number.isFinite(aging) && r.pending_aging_days !== "" && r.pending_aging_days != null ? aging : undefined,
             engineer: r.engineer_name ?? undefined,
             serviceType: r.service_type ?? undefined,
+            warranty: String(r.in_out_warranty_flag ?? "").trim() || undefined,
             requestDate: r.request_date ?? undefined,
             appointmentDate: r.asc_last_appointment_date ?? undefined,
             firstVisitDate: r.col_1st_visit_date ?? undefined,

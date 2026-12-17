@@ -74,6 +74,8 @@ export type OpenOrder = {
     agingDays?: number;
     engineer?: string;
     serviceType?: string;
+    /** Garantia no GSPN (coluna in_out_warranty_flag): LP = em garantia, OW = fora de garantia. */
+    warranty?: string;
     requestDate?: string;
     /** Último agendamento da OS no GSPN (texto como vem lá: "2/12/26", "30/11/2026", "00/00/0000" = sem). */
     appointmentDate?: string;

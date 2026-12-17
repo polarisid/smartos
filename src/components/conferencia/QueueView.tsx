@@ -356,6 +356,7 @@ function Row({ row, showQueue, checked, expanded, onCheck, onExpand, onCopy, onT
               {row.os} <Copy className="h-3 w-3 text-muted-foreground opacity-40 group-hover:opacity-100" />
             </button>
             {row.serviceType && <span className="ml-1.5 text-[10px] text-muted-foreground">{row.serviceType}</span>}
+            {row.warranty && <span className="ml-1 text-[10px] font-semibold text-muted-foreground" title="Garantia no GSPN">{row.warranty}</span>}
             <p className="truncate text-sm font-medium">{row.customer || "—"}</p>
             <p className="truncate text-xs text-muted-foreground">{[row.city, row.neighborhood, row.model].filter(Boolean).join(" · ") || "—"}</p>
           </div>
@@ -520,6 +521,7 @@ function CompactTable({ rows, showQueue, selected, sort, onSort, onCheck, onCopy
                 <TableCell className="whitespace-nowrap px-2 py-1.5">
                   <button type="button" onClick={() => onCopy(r.os)} title="Copiar o número" className="font-mono font-semibold hover:underline">{r.os}</button>
                   {r.serviceType && <span className="ml-1 text-[10px] text-muted-foreground">{r.serviceType}</span>}
+                  {r.warranty && <span className="ml-1 text-[10px] font-semibold text-muted-foreground" title="Garantia no GSPN">{r.warranty}</span>}
                 </TableCell>
                 <TableCell className="max-w-[220px] px-2 py-1.5">
                   <p className="truncate font-medium">{r.customer || "—"}</p>

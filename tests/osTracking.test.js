@@ -111,3 +111,18 @@ test("filtro por tipo de serviço: vários tipos, sem diferenciar maiúscula, e 
     assert.deepStrictEqual(pick({ serviceTypes: ["__none"] }), ["4"]);
     assert.deepStrictEqual(pick({ serviceTypes: [] }), ["1", "2", "3", "4"]);
 });
+
+test("filtros de garantia, status e sub-status (vários de cada)", () => {
+    const base = { queue: "rota", visitIso: null, lateDays: null, route: null, visits: [], contact: { last: null, daysSince: null, due: false, stale: true }, age: "0_7" };
+    const rows = [
+        { ...base, os: "1", warranty: "LP", status: "Pending", reason: "Parts" },
+        { ...base, os: "2", warranty: "ow", status: "Repair Completed", reason: "" },
+        { ...base, os: "3", status: "Pending", reason: "Customer" },
+    ];
+    const pick = f => rows.filter(r => matchesTrackFilters(f, r)).map(r => r.os);
+    assert.deepStrictEqual(pick({ warranties: ["OW"] }), ["2"]);
+    assert.deepStrictEqual(pick({ warranties: ["LP", "__none"] }), ["1", "3"]);
+    assert.deepStrictEqual(pick({ statuses: ["Pending"] }), ["1", "3"]);
+    assert.deepStrictEqual(pick({ reasons: ["Parts", "__none"] }), ["1", "2"]);
+    assert.deepStrictEqual(pick({ statuses: ["Pending"], reasons: ["Customer"] }), ["3"]);
+});

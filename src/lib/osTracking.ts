@@ -136,10 +136,17 @@ export type TrackFilters = {
     noMobile?: boolean;
     /** Tipos de serviço do GSPN (IH, SH, RH...); vazio = todos. NO_VALUE = sem tipo. */
     serviceTypes?: string[];
+    /** Garantia no GSPN (LP, OW...); vazio = todas. NO_VALUE = sem garantia informada. */
+    warranties?: string[];
+    /** Status no GSPN; vazio = todos. NO_VALUE = sem status. */
+    statuses?: string[];
+    /** Sub-status (reason) no GSPN; vazio = todos. NO_VALUE = sem sub-status. */
+    reasons?: string[];
 };
 
 export const trackFilterCount = (f: TrackFilters): number =>
-    [f.engineer, f.route, f.late, f.age, f.contact, f.noPhone || undefined, f.noMobile || undefined, f.serviceTypes?.length ? "x" : undefined].filter(v => v !== undefined && v !== "").length;
+    [f.engineer, f.route, f.late, f.age, f.contact, f.noPhone || undefined, f.noMobile || undefined, f.serviceTypes?.length ? "x" : undefined,
+        f.warranties?.length ? "x" : undefined, f.statuses?.length ? "x" : undefined, f.reasons?.length ? "x" : undefined].filter(v => v !== undefined && v !== "").length;
 
 /** Linha da fila com o que o acompanhamento precisa já calculado. */
 export type TrackedRow = QueueRow & { contact: ContactState; age: AgeBucket };
@@ -158,6 +165,9 @@ export function matchesTrackFilters(f: TrackFilters, r: TrackedRow): boolean {
     if (f.noPhone && phones.length > 0) return false;
     if (f.noMobile && phones.some(isMobile)) return false;
     if (f.serviceTypes?.length && !f.serviceTypes.includes((r.serviceType ?? "").trim().toUpperCase() || NO_VALUE)) return false;
+    if (f.warranties?.length && !f.warranties.includes((r.warranty ?? "").trim().toUpperCase() || NO_VALUE)) return false;
+    if (f.statuses?.length && !f.statuses.includes(blank(r.status))) return false;
+    if (f.reasons?.length && !f.reasons.includes(blank(r.reason))) return false;
     return true;
 }
 
