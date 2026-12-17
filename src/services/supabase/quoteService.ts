@@ -60,6 +60,21 @@ export type OsQuote = {
   discount: number;
 };
 
+/** Preço de uma peça nos orçamentos já gerados (agregado por código; ver migration 61). */
+export type PartPriceStats = {
+  code: string;
+  avgValue: number;
+  minValue: number;
+  maxValue: number;
+  uses: number;
+  lastValue: number;
+  lastDescription?: string;
+  lastAt?: Date;
+};
+
+/** Mesma normalização do banco: maiúsculo e sem espaços. */
+export const normalizePartCode = (code: string) => code.replace(/\s+/g, "").toUpperCase();
+
 const fromRow = (r: any): Quote => ({
   id: r.id,
   createdAt: new Date(r.created_at),
@@ -102,6 +117,26 @@ export const quoteService = {
       items: Array.isArray(r.items) ? r.items : [],
       discount: Number(r.discount) || 0,
     }));
+  },
+
+  /** Média/mín/máx/último valor de cada código de peça usado nos orçamentos da unidade, indexado pelo código normalizado. */
+  async getPartPrices(unidadeId?: string | null): Promise<Map<string, PartPriceStats>> {
+    const { data, error } = await supabase.rpc("quote_part_prices", { p_unidade_id: unidadeId || null } as any);
+    if (error) throw error;
+    const map = new Map<string, PartPriceStats>();
+    for (const r of (data as any[]) || []) {
+      map.set(r.code, {
+        code: r.code,
+        avgValue: Number(r.avg_value) || 0,
+        minValue: Number(r.min_value) || 0,
+        maxValue: Number(r.max_value) || 0,
+        uses: Number(r.uses) || 0,
+        lastValue: Number(r.last_value) || 0,
+        lastDescription: r.last_description ?? undefined,
+        lastAt: r.last_at ? new Date(r.last_at) : undefined,
+      });
+    }
+    return map;
   },
 
   // unidadeId: obrigatório na prática pro master (o gatilho do banco só preenche a unidade de quem não é master).

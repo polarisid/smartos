@@ -15,6 +15,7 @@ import Link from "next/link";
 import { ToastAction } from "@/components/ui/toast";
 import type { RepairCenterInfo } from "@/lib/data";
 import { cleanText, cleanLines } from "@/lib/quotes";
+import { PartPriceHint, usePartPrices } from "@/components/quotes/PartPriceHint";
 import { FileText, User, CreditCard, Plus, Trash2, Loader2, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -66,6 +67,8 @@ export function QuoteBuilder({
   const [saveQuote, setSaveQuote] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  // Média de preço por código de peça, a partir dos orçamentos já gerados (só carrega com o formulário aberto).
+  const partPrices = usePartPrices(isExpanded);
 
   const [osNumber, setOsNumber] = useState("");
   const [clientNumber, setClientNumber] = useState("");
@@ -265,12 +268,13 @@ export function QuoteBuilder({
           ) : (
             <div className="space-y-2">
               {items.map((item, i) => (
-                <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-2.5">
+                <div key={item.id} className="rounded-lg border p-2.5 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="h-6 w-6 shrink-0 rounded-full bg-muted text-muted-foreground text-[11px] font-bold flex items-center justify-center">{i + 1}</span>
                   <Input
                     value={item.code}
                     onChange={e => updateItem(item.id, { code: e.target.value })}
-                    placeholder="Código (opcional)"
+                    placeholder="Código da peça"
                     className="w-28 shrink-0"
                   />
                   <Input
@@ -317,6 +321,19 @@ export function QuoteBuilder({
                   <Button type="button" variant="ghost" size="icon" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => removeItem(item.id)}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
+                </div>
+                {item.kind === "peca" && (
+                  <PartPriceHint
+                    prices={partPrices}
+                    code={item.code}
+                    currentValue={toNum(item.valueText)}
+                    className="ml-8"
+                    onApply={(value, description) => updateItem(item.id, {
+                      valueText: String(value).replace(".", ","),
+                      ...(!item.description.trim() && description ? { description } : {}),
+                    })}
+                  />
+                )}
                 </div>
               ))}
             </div>

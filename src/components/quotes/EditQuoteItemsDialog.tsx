@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { appendEditLog, balanceOf, checkQuoteEdit, cleanEditedItems, itemsTotal, paidOf, parseMoney, roundMoney, type EditableQuoteItem } from "@/lib/quotes";
 import { cn } from "@/lib/utils";
+import { PartPriceHint, usePartPrices } from "@/components/quotes/PartPriceHint";
 import type { Quote, QuoteSnapshot } from "@/services/supabase/quoteService";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -49,6 +50,7 @@ function EditForm({ quote, onClose, byName, onSave }: {
   const [discountText, setDiscountText] = useState(() => moneyText(quote.snapshot.discount || 0));
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const partPrices = usePartPrices(!quick);
 
   const items = useMemo(() => fromDrafts(drafts), [drafts]);
   const discount = quick ? 0 : parseMoney(discountText);
@@ -139,6 +141,18 @@ function EditForm({ quote, onClose, byName, onSave }: {
                   </div>
                 ) : <div className="hidden sm:block" />}
               </div>
+              {!quick && d.kind === "peca" && (
+                <PartPriceHint
+                  prices={partPrices}
+                  code={d.code}
+                  currentValue={parseMoney(d.valueText)}
+                  className="ml-7"
+                  onApply={(value, description) => update(d.key, {
+                    valueText: moneyText(value),
+                    ...(!d.description.trim() && description ? { description } : {}),
+                  })}
+                />
+              )}
               <div className="pl-7 text-right text-[11px] tabular-nums text-muted-foreground">
                 Subtotal do item: <span className="font-semibold text-foreground">{brl(roundMoney(items[idx].value) * (items[idx].quantity || 1))}</span>
               </div>
