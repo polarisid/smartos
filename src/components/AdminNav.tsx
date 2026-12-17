@@ -30,7 +30,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "Ordens de serviço",
     items: [
-      { href: "/admin/conferencia-os", label: "Conferência de OS", Icon: PhoneCall, tooltip: "Conferência de OS: o que fazer com cada OS aberta no GSPN" },
+      { href: "/admin/conferencia-os", label: "Tracking", Icon: PhoneCall, tooltip: "Tracking: o que fazer com cada OS aberta no GSPN" },
       { href: "/admin/service-orders", label: "Ordens de Serviço", Icon: ClipboardCheck, tooltip: "Ordens de Serviço" },
       { href: "/admin/atendimentos", label: "Atendimentos", Icon: ListChecks, tooltip: "Atendimentos: todas as OS em rotas, com TAT atual e projetado" },
       { href: "/admin/encerramento", label: "Encerramento de Ordens", Icon: FileCheck2, tooltip: "Encerramento de Ordens: texto do técnico, peças usadas e rastreios" },

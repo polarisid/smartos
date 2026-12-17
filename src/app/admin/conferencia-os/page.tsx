@@ -96,7 +96,7 @@ export default function ConferenciaOsPage() {
     <div ref={topRef} className="flex flex-col gap-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold">Conferência de OS</h1>
+          <h1 className="text-2xl font-bold">Tracking</h1>
           <p className="text-sm text-muted-foreground">
             O que fazer com cada OS aberta no GSPN{!loading && !error && !needUnidade ? `: ${queue.length} abertas` : ""}
             {external?.fetchedAt ? `, atualizado às ${format(new Date(external.fetchedAt), "HH:mm")}` : ""}.

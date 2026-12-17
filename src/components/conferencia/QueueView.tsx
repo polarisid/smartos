@@ -167,7 +167,7 @@ export function QueueView({ rows, isLoading, technicianName, treatments, focus }
         last?.note ?? "", isoToBr(last?.nextContactDate),
       );
     });
-    downloadSpreadsheet(`conferencia-os-${format(new Date(), "yyyy-MM-dd")}`, [sheet]);
+    downloadSpreadsheet(`tracking-os-${format(new Date(), "yyyy-MM-dd")}`, [sheet]);
   };
 
   const createRoute = async () => {
