@@ -12,7 +12,7 @@ import { MultiFilter } from "@/components/MultiFilter";
 import { RouteCodeTag } from "@/components/routes/RouteCodeTag";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/hooks/use-toast";
-import { useRoutes } from "@/hooks/queries";
+import { useRoutes, useTechnicians } from "@/hooks/queries";
 import { routeService } from "@/services/supabase/routeService";
 import { downloadSpreadsheet, type SheetRow } from "@/lib/spreadsheetXml";
 import { routeCode } from "@/lib/routeCode";
@@ -52,6 +52,8 @@ type Item = {
     finalizedAt: Date | null;
     pendingAt: Date | null;
     pendingNote: string;
+    /** De onde vem o "Finalizada": atendimento lançado (quem e quando) ou finalização manual na rota de entrega. */
+    finalNote: string;
     plannedDay: string;        // AAAA-MM-DD ("" = sem dia previsto)
     status: string;
     tatNow: number | null;
@@ -118,7 +120,7 @@ const statusBadge = (st: string, note?: string) => {
         : st === "Em rota" ? "border-blue-300 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
         : st === "Com dia" || st === "Rascunho" ? "border-amber-300 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
         : "text-muted-foreground";
-    return <Badge variant="outline" className={cn("whitespace-nowrap px-1.5 py-0 text-[10px]", cls, st === "Pendência" && note && "cursor-help")} title={st === "Pendência" && note ? "Pendência lançada pelo técnico\n" + note : undefined}>{st}</Badge>;
+    return <Badge variant="outline" className={cn("whitespace-nowrap px-1.5 py-0 text-[10px]", cls, (st === "Pendência" || st === "Finalizada") && note && "cursor-help")} title={!note ? undefined : st === "Pendência" ? "Pendência lançada pelo técnico\n" + note : st === "Finalizada" ? note : undefined}>{st}</Badge>;
 };
 
 export default function AtendimentosPage() {
@@ -149,6 +151,7 @@ export default function AtendimentosPage() {
     const [tatMin, setTatMin] = useState<string>(initial.tatMin || "");
     const [sorts, setSorts] = useState<SortLevel[]>(initial.sorts && initial.sorts.length > 0 ? initial.sorts : [{ key: "tatNow", dir: "desc" }]);
     const [shown, setShown] = useState(PAGE);
+    const { data: technicians = [] } = useTechnicians();
     const [view, setViewState] = useState<"tabela" | "agenda">(() => {
         try { return typeof window !== "undefined" && localStorage.getItem(VIEW_KEY) === "agenda" ? "agenda" : "tabela"; } catch { return "tabela"; }
     });
@@ -157,6 +160,8 @@ export default function AtendimentosPage() {
     // OS das paradas destas rotas, de qualquer data.
     const { data: serviceOrders, isLoading: loadingOs, isUpdating: updatingOs } =
         useRouteOrders(useMemo(() => orderNumbersOf([...regularRoutes, ...deliveryRoutes]), [regularRoutes, deliveryRoutes]));
+
+    const techName = useMemo(() => new Map(technicians.map(t => [t.id, t.name])), [technicians]);
 
     // ── Uma linha por OS ──
     const items = useMemo<Item[]>(() => {
@@ -227,6 +232,10 @@ export default function AtendimentosPage() {
                 requestMs,
                 finalizedAt,
                 pendingAt,
+                finalNote: !finalizedAt ? ""
+                    : outcome.manual
+                        ? "Finalizada à mão (botão Finalizar) na rota de entrega" + (deliveryEntry ? " " + deliveryEntry.route.name + " · " + routeCode(deliveryEntry.route) : "") + ", em " + format(finalizedAt, "dd/MM/yyyy HH:mm") + ". Não há atendimento lançado depois da solicitação."
+                        : "Atendimento lançado em " + format(finalizedAt, "dd/MM/yyyy HH:mm") + (last ? " por " + (techName.get(last.technicianId) || "técnico não identificado") : "") + ", com a OS finalizada.",
                 pendingNote: pendingAt && last
                     ? [last.pendingReason ? "Motivo: " + last.pendingReason : "", last.observations ? "Observações: " + last.observations : ""].filter(Boolean).join("\n") || "Sem motivo registrado pelo técnico."
                     : "",
@@ -239,7 +248,7 @@ export default function AtendimentosPage() {
             });
         });
         return out;
-    }, [regularRoutes, deliveryRoutes, serviceOrders, includeFinished]);
+    }, [regularRoutes, deliveryRoutes, serviceOrders, includeFinished, techName]);
 
     // ── Filtros ──
     const options = useMemo(() => {
@@ -345,15 +354,15 @@ export default function AtendimentosPage() {
                 /^\d+$/.test(i.so) ? Number(i.so) : i.so, i.stop.ascJobNumber || "", i.stop.consumerName || "", i.stop.city || "", i.stop.neighborhood || "", stateToUF(i.stop.state),
                 i.stop.model || "", i.stop.turn || "", i.stop.ts || "", i.stop.warrantyType || "", fmt(i.requestMs), i.tatNow ?? "", i.plannedDay ? fmt(new Date(i.plannedDay + "T12:00:00").getTime()) : "",
                 i.tatProjected ?? "", i.status, i.route.name, routeCode(i.route), i.routeKind, i.technician, i.deliveryRoute ? i.deliveryRoute.name + " (" + routeCode(i.deliveryRoute) + ")" : "",
-                i.finalizedAt ? format(i.finalizedAt, "dd/MM/yyyy HH:mm") : "", i.pendingAt ? format(i.pendingAt, "dd/MM/yyyy HH:mm") : "",
+                i.finalizedAt ? format(i.finalizedAt, "dd/MM/yyyy HH:mm") : "", i.finalNote, i.pendingAt ? format(i.pendingAt, "dd/MM/yyyy HH:mm") : "",
                 i.partsTotal, i.partsTracked, (i.stop.parts || []).map(p => p.code + (p.trackingCode ? ": " + p.trackingCode : "")).join(" | "),
             ],
         }));
         downloadSpreadsheet("Atendimentos - " + format(new Date(), "yyyy-MM-dd"), [{
             name: "Atendimentos",
-            headers: ["OS Nro.", "ASC Job", "Cliente", "Cidade", "Bairro", "UF", "Modelo", "Turno", "TS", "OW/LP", "Solicitação", "TAT atual", "Dia previsto", "TAT projetado", "Situação", "Rota", "Código da rota", "Tipo de rota", "Técnico", "Rota de entrega", "Finalizada em", "Pendência em", "Peças", "Peças com rastreio", "Códigos das peças"],
+            headers: ["OS Nro.", "ASC Job", "Cliente", "Cidade", "Bairro", "UF", "Modelo", "Turno", "TS", "OW/LP", "Solicitação", "TAT atual", "Dia previsto", "TAT projetado", "Situação", "Rota", "Código da rota", "Tipo de rota", "Técnico", "Rota de entrega", "Finalizada em", "Como foi finalizada", "Pendência em", "Peças", "Peças com rastreio", "Códigos das peças"],
             rows,
-            widths: [14, 16, 26, 16, 18, 6, 18, 7, 6, 7, 12, 8, 12, 9, 13, 30, 14, 14, 16, 30, 16, 16, 7, 9, 44],
+            widths: [14, 16, 26, 16, 18, 6, 18, 7, 6, 7, 12, 8, 12, 9, 13, 30, 14, 14, 16, 30, 16, 48, 16, 7, 9, 44],
         }]);
         toast({ title: "Planilha exportada", description: visible.length + " atendimentos." });
     };
@@ -382,6 +391,7 @@ export default function AtendimentosPage() {
         plannedDay: i.plannedDay,
         tatNow: i.tatNow,
         tatProjected: i.tatProjected,
+        statusNote: i.pendingNote || i.finalNote,
     })), [visible]);
 
     // OS programadas na agenda (desde 60 dias atrás). Só a busca e a cidade se aplicam a elas: não têm rota nem situação.
@@ -407,7 +417,7 @@ export default function AtendimentosPage() {
             case "planned": return i.plannedDay ? <span className={i.status === "Atrasada" ? "font-semibold text-orange-700 dark:text-orange-300" : undefined}>{format(new Date(i.plannedDay + "T12:00:00"), "dd/MM/yyyy")}</span> : <span className="text-muted-foreground">—</span>;
             case "tatProj": return <span className={cn("tabular-nums", tatClass(i.tatProjected))} title="Dias da solicitação até o dia previsto de atendimento">{i.tatProjected ?? "—"}</span>;
             case "status": {
-                if (i.status !== "Atrasada") return statusBadge(i.status, i.pendingNote);
+                if (i.status !== "Atrasada") return statusBadge(i.status, i.pendingNote || i.finalNote);
                 const late = Math.max(1, daysBetween(new Date(i.plannedDay + "T12:00:00").getTime(), Date.now()));
                 return (
                     <div className="flex flex-col items-start gap-0.5">
@@ -554,7 +564,7 @@ export default function AtendimentosPage() {
                     schedulesError={schedulesQuery.isError}
                     renderStatus={a => a.status === PROGRAMMED
                         ? <Badge variant="outline" className="whitespace-nowrap border-dashed border-violet-400 bg-violet-50 px-1.5 py-0 text-[10px] text-violet-800 dark:bg-violet-950/40 dark:text-violet-200">Programada</Badge>
-                        : statusBadge(a.status)}
+                        : statusBadge(a.status, a.statusNote)}
                 />
             ) : (<>
             <div className="max-h-[70vh] overflow-auto rounded-lg border">

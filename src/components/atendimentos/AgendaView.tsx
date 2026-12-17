@@ -29,6 +29,8 @@ export type AgendaItem = {
     plannedDay: string;          // AAAA-MM-DD ("" = sem dia previsto)
     tatNow: number | null;
     tatProjected: number | null;
+    /** Detalhe da situação (ex.: quem lançou o atendimento que finalizou a OS). */
+    statusNote?: string;
     /** Programação feita na agenda para este dia. */
     schedule?: OsSchedule;
 };
@@ -185,7 +187,7 @@ export function AgendaView({ items: routeItems, schedules, schedulesError, rende
 
     const chip = (i: AgendaItem, full = false) => (
         <div key={i.so + i.routeKey} className={cn("rounded border px-1.5 py-1 text-[11px] leading-tight", toneOf(i.status).chip)}
-            title={[i.so, i.name, i.city, i.technician, i.routeName, i.schedule?.note ? "Obs.: " + i.schedule.note : ""].filter(Boolean).join("\n")}>
+            title={[i.so, i.name, i.city, i.technician, i.routeName, i.statusNote || "", i.schedule?.note ? "Obs.: " + i.schedule.note : ""].filter(Boolean).join("\n")}>
             <div className="flex items-center justify-between gap-1">
                 <span className="font-mono font-semibold">{i.so}</span>
                 <span className="flex items-center gap-1">
@@ -290,7 +292,7 @@ export function AgendaView({ items: routeItems, schedules, schedulesError, rende
                                     )}
                                     {list.slice(0, MAX_IN_CELL).map(i => (
                                         <span key={i.so + i.routeKey} className={cn("flex items-center gap-1 truncate rounded border px-1 py-0.5 text-[10px] leading-tight", toneOf(i.status).chip)}
-                                            title={[i.so, i.name, i.city, i.technician, i.schedule?.note ? "Obs.: " + i.schedule.note : ""].filter(Boolean).join(" · ")}>
+                                            title={[i.so, i.name, i.city, i.technician, i.statusNote || "", i.schedule?.note ? "Obs.: " + i.schedule.note : ""].filter(Boolean).join(" · ")}>
                                             {i.schedule?.note && <StickyNote className="h-2.5 w-2.5 shrink-0" />}
                                             <span className="font-mono font-semibold">{i.so.slice(-4)}</span> <span className="truncate">{i.name}</span>
                                         </span>
@@ -425,7 +427,10 @@ export function AgendaView({ items: routeItems, schedules, schedulesError, rende
                                         <td className="px-2 py-1.5 font-mono font-semibold">{i.so}</td>
                                         <td className="max-w-[220px] truncate px-2 py-1.5" title={i.name}>{i.name || "—"}</td>
                                         <td className="whitespace-nowrap px-2 py-1.5">{[i.city, i.neighborhood].filter(Boolean).join(" · ") || "—"}</td>
-                                        <td className="px-2 py-1.5">{renderStatus(i)}</td>
+                                        <td className="max-w-[280px] px-2 py-1.5">
+                                            {renderStatus(i)}
+                                            {i.statusNote && i.status === "Finalizada" && <p className="mt-0.5 whitespace-normal text-[10px] leading-snug text-muted-foreground">{i.statusNote}</p>}
+                                        </td>
                                         <td className="px-2 py-1.5 tabular-nums">{i.tatNow ?? "—"}</td>
                                         <td className="px-2 py-1.5 tabular-nums">{i.tatProjected ?? "—"}</td>
                                         <td className="max-w-[220px] truncate px-2 py-1.5 text-muted-foreground" title={i.routeName}>{i.routeName || "Ainda sem rota"}</td>
