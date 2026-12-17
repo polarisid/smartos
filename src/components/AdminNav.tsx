@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
 import {
   Activity, BarChart2, Bookmark, Building2, Calculator, CalendarDays, Camera, Car, ChevronDown, ClipboardCheck, ClipboardList,
-  FileCheck2, History, LayoutGrid, LifeBuoy, ListChecks, Package, PackageSearch, PhoneCall, Receipt, Route, Search, Settings,
+  FileCheck2, History, LayoutGrid, LifeBuoy, ListChecks, Package, PackageSearch, Radar, Receipt, Route, Search, Settings,
   Tag, Target, Truck, Users, Wallet,
 } from "lucide-react";
 import { NewBadge } from "@/components/NewBadge";
@@ -30,7 +30,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "Ordens de serviço",
     items: [
-      { href: "/admin/conferencia-os", label: "Tracking", Icon: PhoneCall, tooltip: "Tracking: o que fazer com cada OS aberta no GSPN" },
+      { href: "/admin/conferencia-os", label: "Tracking", Icon: Radar, tooltip: "Tracking: o que fazer com cada OS aberta no GSPN" },
       { href: "/admin/service-orders", label: "Ordens de Serviço", Icon: ClipboardCheck, tooltip: "Ordens de Serviço" },
       { href: "/admin/atendimentos", label: "Atendimentos", Icon: ListChecks, tooltip: "Atendimentos: todas as OS em rotas, com TAT atual e projetado" },
       { href: "/admin/encerramento", label: "Encerramento de Ordens", Icon: FileCheck2, tooltip: "Encerramento de Ordens: texto do técnico, peças usadas e rastreios" },
