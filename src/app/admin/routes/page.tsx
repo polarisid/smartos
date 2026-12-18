@@ -1353,7 +1353,10 @@ function RouteForm({
                         </Button>
                     </div>
                 )}
-                <CardTitle>{mode === 'add' ? 'Adicionar Nova Rota' : isDraftEdit ? 'Editar Rascunho' : 'Editar Rota'}</CardTitle>
+                <CardTitle className="flex flex-wrap items-center gap-2">
+                    {mode === 'add' ? 'Adicionar Nova Rota' : isDraftEdit ? 'Editar Rascunho' : 'Editar Rota'}
+                    {mode === 'edit' && initialData && <RouteCodeTag route={initialData} className="px-2 py-0.5 text-xs" />}
+                </CardTitle>
                 <CardDescription>
                     {isDraftEdit
                         ? 'Esta rota ainda é um rascunho: os técnicos só a veem depois de clicar em "Publicar Rota".'
